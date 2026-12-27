@@ -1,0 +1,9 @@
+jdk:
+  - openjdk17
+
+before_install:
+  - SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+  - if [ -x "$SDKMANAGER" ]; then yes | "$SDKMANAGER" --licenses > /dev/null || true; "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" || true; fi
+
+install:
+  - gradle :chime-kit:publishToMavenLocal :chime-kit-ui:publishToMavenLocal :chime-kit-screenshare:publishToMavenLocal :chime-kit-ml:publishToMavenLocal --stacktrace
