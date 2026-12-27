@@ -14,6 +14,8 @@ import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.Defaul
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.DefaultSurfaceTextureCaptureSourceFactory
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.gl.DefaultEglCoreFactory
 import com.amazonaws.services.chime.sdk.meetings.realtime.RealtimeObserver
+import com.amazonaws.services.chime.sdk.meetings.realtime.datamessage.DataMessage
+import com.amazonaws.services.chime.sdk.meetings.realtime.datamessage.DataMessageObserver
 import com.amazonaws.services.chime.sdk.meetings.session.Attendee
 import com.amazonaws.services.chime.sdk.meetings.session.CreateAttendeeResponse
 import com.amazonaws.services.chime.sdk.meetings.session.CreateMeetingResponse
@@ -33,6 +35,7 @@ import com.chimekit.model.ChimeCallErrorCode
 import com.chimekit.model.ChimeCallEvent
 import com.chimekit.model.ChimeCallPhase
 import com.chimekit.model.ChimeCallState
+import com.chimekit.model.ChimeDataMessage
 import com.chimekit.model.ChimeEndReason
 import com.chimekit.model.ChimeMeetingCredentials
 import com.chimekit.model.ChimeNetworkQuality
@@ -83,6 +86,24 @@ internal class ChimeCallEngine(
     private var config: ChimeCallConfig = ChimeCallConfig()
     private var localAttendeeId: String? = null
     private var localVideoTileId: Int? = null
+    private val subscribedDataTopics = mutableSetOf<String>()
+
+    private val dataMessageObserver = object : DataMessageObserver {
+        override fun onDataMessageReceived(dataMessage: DataMessage) {
+            ChimeCallStateHolder.emitEvent(
+                ChimeCallEvent.DataMessageReceived(
+                    ChimeDataMessage(
+                        topic = dataMessage.topic,
+                        data = dataMessage.data,
+                        senderAttendeeId = dataMessage.senderAttendeeId,
+                        senderExternalUserId = dataMessage.senderExternalUserId,
+                        timestampMs = dataMessage.timestampMs,
+                        throttled = dataMessage.throttled
+                    )
+                )
+            )
+        }
+    }
 
     private val audioVideoObserver = object : AudioVideoObserver {
         override fun onAudioSessionStartedConnecting(reconnecting: Boolean) {
@@ -450,6 +471,24 @@ internal class ChimeCallEngine(
         audioVideo?.resumeRemoteVideoTile(tileId)
     }
 
+    fun subscribeToDataTopic(topic: String) {
+        val facade = audioVideo ?: return
+        if (subscribedDataTopics.add(topic)) {
+            facade.addRealtimeDataMessageObserver(topic, dataMessageObserver)
+        }
+    }
+
+    fun unsubscribeFromDataTopic(topic: String) {
+        val facade = audioVideo ?: return
+        if (subscribedDataTopics.remove(topic)) {
+            facade.removeRealtimeDataMessageObserverFromTopic(topic)
+        }
+    }
+
+    fun sendDataMessage(topic: String, data: ByteArray, lifetimeMs: Int = 0) {
+        audioVideo?.realtimeSendDataMessage(topic, data, lifetimeMs)
+    }
+
     /**
      * Stops the call session and releases all observers, camera, wake lock, network callback,
      * and coroutine timer. Strictly idempotent — safe to call multiple times.
@@ -480,6 +519,10 @@ internal class ChimeCallEngine(
         networkMonitor = null
 
         if (facade != null) {
+            subscribedDataTopics.toList().forEach { topic ->
+                runCatching { facade.removeRealtimeDataMessageObserverFromTopic(topic) }
+            }
+            subscribedDataTopics.clear()
             runCatching { facade.removeAudioVideoObserver(audioVideoObserver) }
             runCatching { facade.removeRealtimeObserver(realtimeObserver) }
             runCatching { facade.removeVideoTileObserver(videoTileObserver) }

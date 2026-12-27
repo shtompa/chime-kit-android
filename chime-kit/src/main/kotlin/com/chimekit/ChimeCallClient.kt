@@ -189,6 +189,26 @@ class ChimeCallClient private constructor(context: Context) {
         withService { it.resumeRemoteVideoTile(tileId) }
     }
 
+    /** Subscribes to real-time data messages on [topic]. Messages arrive as [ChimeCallEvent.DataMessageReceived]. */
+    fun subscribeToDataTopic(topic: String) {
+        withService { it.subscribeToDataTopic(topic) }
+    }
+
+    /** Unsubscribes from real-time data messages on [topic]. */
+    fun unsubscribeFromDataTopic(topic: String) {
+        withService { it.unsubscribeFromDataTopic(topic) }
+    }
+
+    /** Publishes raw [data] bytes to [topic] with optional [lifetimeMs] server retention. */
+    fun sendDataMessage(topic: String, data: ByteArray, lifetimeMs: Int = 0) {
+        withService { it.sendDataMessage(topic, data, lifetimeMs) }
+    }
+
+    /** Convenience overload that encodes [text] as UTF-8 and sends it on [topic]. */
+    fun sendDataMessage(topic: String, text: String, lifetimeMs: Int = 0) {
+        sendDataMessage(topic, text.toByteArray(Charsets.UTF_8), lifetimeMs)
+    }
+
     /** Ends the active call cleanly and stops the foreground service. */
     fun endCall(reason: ChimeEndReason = ChimeEndReason.LOCAL_HANGUP) {
         val service = serviceRef?.get()
