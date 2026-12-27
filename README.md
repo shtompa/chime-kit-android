@@ -195,7 +195,32 @@ lifecycleScope.launch {
 
 ## Importing Into Another Android Project
 
-### Option 1: Local Gradle Module
+### Option 1: JitPack (Recommended — Zero Auth)
+
+In your project's `settings.gradle.kts`:
+
+```kotlin
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven { url = uri("https://jitpack.io") }
+    }
+}
+```
+
+In your app's `build.gradle.kts` (use a release tag from `v1.2.1+` onward, or `main-SNAPSHOT`):
+
+```kotlin
+dependencies {
+    implementation("com.github.shtompa.chime-kit-android:chime-kit:v1.2.1")
+    implementation("com.github.shtompa.chime-kit-android:chime-kit-ui:v1.2.1")          // Optional drop-in UI
+    implementation("com.github.shtompa.chime-kit-android:chime-kit-screenshare:v1.2.1") // Optional MediaProjection manifest
+    implementation("com.github.shtompa.chime-kit-android:chime-kit-ml:v1.2.1")          // Optional background blur/replacement
+}
+```
+
+### Option 2: Local Gradle Module
 
 In your app's `settings.gradle.kts`:
 
@@ -214,10 +239,10 @@ dependencies {
 }
 ```
 
-### Option 2: Maven Local
+### Option 3: Maven Local
 
 ```bash
-./gradlew :chime-kit:publishToMavenLocal :chime-kit-ui:publishToMavenLocal
+gradle :chime-kit:publishToMavenLocal :chime-kit-ui:publishToMavenLocal :chime-kit-screenshare:publishToMavenLocal :chime-kit-ml:publishToMavenLocal
 ```
 
 ```kotlin
