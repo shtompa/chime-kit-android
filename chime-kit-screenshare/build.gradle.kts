@@ -24,8 +24,8 @@ publishing {
     publications {
         register<MavenPublication>("release") {
             groupId = "com.shtompa.chimekit"
-            artifactId = "chime-kit-screenshare"
-            version = "1.2.0"
+            artifactId = "screenshare"
+            version = "1.2.2"
 
             afterEvaluate {
                 from(components["release"])

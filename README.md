@@ -17,10 +17,10 @@ chime-kit-android/
 
 | Module | Artifact ID | Responsibility |
 |---|---|---|
-| `:chime-kit` | `com.shtompa.chimekit:chime-kit:1.2.0` | `ChimeCallClient` facade, `ChimeCallService` foreground service, `ChimeScreenShareService`, `ChimeCallEngine`, `ChimePermissionHelper`, `AudioDeviceController`, `ProximityController`, `NetworkMonitor`, `ChimeVideoView`, data messages, screen share, live captions, call metrics, `StateFlow`/`SharedFlow` + `ChimeCallListener`. |
-| `:chime-kit-ui` | `com.shtompa.chimekit:chime-kit-ui:1.2.0` | Optional `ChimeCallActivity`, `ChimeCallFragment`, `AudioDeviceBottomSheet`, `VideoTileAdapter` (`DiffUtil`), and `AudioDeviceAdapter` (`DiffUtil`). |
-| `:chime-kit-screenshare` | `com.shtompa.chimekit:chime-kit-screenshare:1.2.0` | Optional manifest-only module that merges `FOREGROUND_SERVICE_MEDIA_PROJECTION` and registers `ChimeScreenShareService`. |
-| `:chime-kit-ml` | `com.shtompa.chimekit:chime-kit-ml:1.2.0` | Optional `ChimeBackgroundFilter` and `ChimeBackgroundFilterController` wrapping Amazon Chime ML `0.3.3` background blur & replacement. |
+| `:chime-kit` | `com.github.shtompa.chime-kit-android:core:v1.2.2` | `ChimeCallClient` facade, `ChimeCallService` foreground service, `ChimeScreenShareService`, `ChimeCallEngine`, `ChimePermissionHelper`, `AudioDeviceController`, `ProximityController`, `NetworkMonitor`, `ChimeVideoView`, data messages, screen share, live captions, call metrics, `StateFlow`/`SharedFlow` + `ChimeCallListener`. |
+| `:chime-kit-ui` | `com.github.shtompa.chime-kit-android:ui:v1.2.2` | Optional `ChimeCallActivity`, `ChimeCallFragment`, `AudioDeviceBottomSheet`, `VideoTileAdapter` (`DiffUtil`), and `AudioDeviceAdapter` (`DiffUtil`). |
+| `:chime-kit-screenshare` | `com.github.shtompa.chime-kit-android:screenshare:v1.2.2` | Optional manifest-only module that merges `FOREGROUND_SERVICE_MEDIA_PROJECTION` and registers `ChimeScreenShareService`. |
+| `:chime-kit-ml` | `com.github.shtompa.chime-kit-android:ml:v1.2.2` | Optional `ChimeBackgroundFilter` and `ChimeBackgroundFilterController` wrapping Amazon Chime ML `0.3.3` background blur & replacement. |
 | `:sample` | — | Reference app demonstrating both `ChimeCallActivity.launch(...)` and custom UI integration via `ChimeCallListener`. |
 
 ### Key Requirements
@@ -209,14 +209,14 @@ dependencyResolutionManagement {
 }
 ```
 
-In your app's `build.gradle.kts` (use a release tag from `v1.2.1+` onward, or `main-SNAPSHOT`):
+In your app's `build.gradle.kts` (use a release tag from `v1.2.2+` onward, or `main-SNAPSHOT`):
 
 ```kotlin
 dependencies {
-    implementation("com.github.shtompa.chime-kit-android:chime-kit:v1.2.1")
-    implementation("com.github.shtompa.chime-kit-android:chime-kit-ui:v1.2.1")          // Optional drop-in UI
-    implementation("com.github.shtompa.chime-kit-android:chime-kit-screenshare:v1.2.1") // Optional MediaProjection manifest
-    implementation("com.github.shtompa.chime-kit-android:chime-kit-ml:v1.2.1")          // Optional background blur/replacement
+    implementation("com.github.shtompa.chime-kit-android:core:v1.2.2")
+    implementation("com.github.shtompa.chime-kit-android:ui:v1.2.2")          // Optional drop-in UI
+    implementation("com.github.shtompa.chime-kit-android:screenshare:v1.2.2") // Optional MediaProjection manifest
+    implementation("com.github.shtompa.chime-kit-android:ml:v1.2.2")          // Optional background blur/replacement
 }
 ```
 
@@ -247,10 +247,10 @@ gradle :chime-kit:publishToMavenLocal :chime-kit-ui:publishToMavenLocal :chime-k
 
 ```kotlin
 dependencies {
-    implementation("com.shtompa.chimekit:chime-kit:1.2.0")
-    implementation("com.shtompa.chimekit:chime-kit-ui:1.2.0")          // Optional drop-in UI
-    implementation("com.shtompa.chimekit:chime-kit-screenshare:1.2.0") // Optional MediaProjection manifest
-    implementation("com.shtompa.chimekit:chime-kit-ml:1.2.0")          // Optional background blur/replacement
+    implementation("com.shtompa.chimekit:core:1.2.2")
+    implementation("com.shtompa.chimekit:ui:1.2.2")          // Optional drop-in UI
+    implementation("com.shtompa.chimekit:screenshare:1.2.2") // Optional MediaProjection manifest
+    implementation("com.shtompa.chimekit:ml:1.2.2")          // Optional background blur/replacement
 }
 ```
 
@@ -259,7 +259,7 @@ dependencies {
 For audio-only or minimal apps that do not need TFLite background filters or video codecs, exclude the transitive ML module or swap the media artifact:
 
 ```kotlin
-implementation("com.shtompa.chimekit:chime-kit:1.2.0") {
+implementation("com.github.shtompa.chime-kit-android:core:v1.2.2") {
     exclude(group = "software.aws.chimesdk", module = "amazon-chime-sdk-machine-learning")
 }
 ```
