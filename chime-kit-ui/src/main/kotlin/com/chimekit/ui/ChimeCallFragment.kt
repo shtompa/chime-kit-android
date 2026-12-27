@@ -1,0 +1,129 @@
+package com.chimekit.ui
+
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Toast
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.GridLayoutManager
+import com.chimekit.ChimeCallClient
+import com.chimekit.model.ChimeCallEvent
+import com.chimekit.model.ChimeCallPhase
+import com.chimekit.model.ChimeCallState
+import com.chimekit.model.ChimeNetworkQuality
+import com.chimekit.ui.adapter.VideoTileAdapter
+import com.chimekit.ui.databinding.FragmentChimeCallBinding
+import kotlinx.coroutines.launch
+
+/**
+ * Reusable, drop-in call screen [Fragment] backed by [ChimeCallClient].
+ *
+ * Can be hosted inside [ChimeCallActivity] or embedded directly inside any host Activity.
+ */
+class ChimeCallFragment : Fragment() {
+
+    private var _binding: FragmentChimeCallBinding? = null
+    private val binding get() = _binding!!
+
+    private lateinit var client: ChimeCallClient
+    private lateinit var videoAdapter: VideoTileAdapter
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = FragmentChimeCallBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        client = ChimeCallClient.getInstance(requireContext())
+
+        videoAdapter = VideoTileAdapter(
+            onBindTile = { tileId, videoView -> client.bindVideoView(tileId, videoView) },
+            onUnbindTile = { tileId -> client.unbindVideoView(tileId) }
+        )
+
+        binding.recyclerVideoTiles.layoutManager = GridLayoutManager(requireContext(), 2)
+        binding.recyclerVideoTiles.adapter = videoAdapter
+
+        binding.btnMute.setOnClickListener { client.toggleMute() }
+        binding.btnCamera.setOnClickListener { client.toggleCamera() }
+        binding.btnFlipCamera.setOnClickListener { client.switchCamera() }
+        binding.btnVoiceFocus.setOnClickListener {
+            client.setVoiceFocusEnabled(!client.callState.value.isVoiceFocusEnabled)
+        }
+        binding.btnAudioDevice.setOnClickListener {
+            AudioDeviceBottomSheet().show(childFragmentManager, AudioDeviceBottomSheet.TAG)
+        }
+        binding.btnEndCall.setOnClickListener {
+            client.endCall()
+        }
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    client.callState.collect { state -> renderState(state) }
+                }
+                launch {
+                    client.events.collect { event -> handleEvent(event) }
+                }
+            }
+        }
+    }
+
+    private fun renderState(state: ChimeCallState) {
+        binding.txtCallStatus.text = when (state.phase) {
+            is ChimeCallPhase.Idle,
+            is ChimeCallPhase.Connecting -> getString(R.string.chime_ui_connecting)
+            is ChimeCallPhase.Connected -> state.selectedAudioDevice?.label ?: "Connected"
+            is ChimeCallPhase.Reconnecting -> getString(R.string.chime_ui_reconnecting)
+            is ChimeCallPhase.Ended -> "Call ended"
+        }
+
+        binding.txtParticipants.text = getString(
+            R.string.chime_ui_participants_count,
+            state.participants.size.coerceAtLeast(1)
+        )
+
+        val mins = state.callDurationSeconds / 60
+        val secs = state.callDurationSeconds % 60
+        binding.txtDuration.text = String.format("%02d:%02d", mins, secs)
+
+        binding.txtNetworkBanner.visibility = when (state.networkQuality) {
+            ChimeNetworkQuality.POOR, ChimeNetworkQuality.LOST -> View.VISIBLE
+            else -> View.GONE
+        }
+
+        val hasTiles = state.videoTiles.isNotEmpty()
+        binding.txtAudioOnlyPlaceholder.visibility = if (hasTiles) View.GONE else View.VISIBLE
+        videoAdapter.submitList(state.videoTiles)
+
+        binding.btnMute.text = getString(
+            if (state.isMuted) R.string.chime_ui_unmute else R.string.chime_ui_mute
+        )
+        binding.btnCamera.alpha = if (state.isCameraEnabled) 1f else 0.6f
+        binding.btnVoiceFocus.alpha = if (state.isVoiceFocusEnabled) 1f else 0.6f
+    }
+
+    private fun handleEvent(event: ChimeCallEvent) {
+        when (event) {
+            is ChimeCallEvent.CallEnded -> activity?.finish()
+            is ChimeCallEvent.Error -> {
+                Toast.makeText(requireContext(), event.error.message, Toast.LENGTH_SHORT).show()
+            }
+            else -> Unit
+        }
+    }
+
+    override fun onDestroyView() {
+        _binding = null
+        super.onDestroyView()
+    }
+}

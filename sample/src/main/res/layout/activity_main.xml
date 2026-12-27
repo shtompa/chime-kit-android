@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="16dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="ChimeKit Sample"
+            android:textSize="22sp"
+            android:textStyle="bold"
+            android:layout_marginBottom="12dp" />
+
+        <EditText android:id="@+id/edtMeetingId" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Meeting ID" />
+        <EditText android:id="@+id/edtExternalMeetingId" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="External Meeting ID (optional)" />
+        <EditText android:id="@+id/edtMediaRegion" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Media Region (e.g. us-east-1)" android:text="us-east-1" />
+        <EditText android:id="@+id/edtAudioHostUrl" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Audio Host URL" />
+        <EditText android:id="@+id/edtAudioFallbackUrl" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Audio Fallback URL" />
+        <EditText android:id="@+id/edtSignalingUrl" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Signaling URL" />
+        <EditText android:id="@+id/edtTurnControlUrl" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="TURN Control URL" />
+        <EditText android:id="@+id/edtAttendeeId" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Attendee ID" />
+        <EditText android:id="@+id/edtExternalUserId" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="External User ID" />
+        <EditText android:id="@+id/edtJoinToken" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Join Token" />
+
+        <CheckBox
+            android:id="@+id/chkVideo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:checked="true"
+            android:text="Enable Video" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnJoinDropIn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Join Call (Drop-In UI)" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnJoinCustom"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Join Call (Custom UI via Callbacks)" />
+    </LinearLayout>
+</ScrollView>

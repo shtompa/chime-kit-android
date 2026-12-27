@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chime_ui_connecting">Connecting…</string>
+    <string name="chime_ui_reconnecting">Reconnecting…</string>
+    <string name="chime_ui_poor_connection">Poor network connection</string>
+    <string name="chime_ui_audio_only_title">Audio call in progress</string>
+    <string name="chime_ui_participants_count">%1$d in call</string>
+    <string name="chime_ui_select_audio_device">Select audio output</string>
+    <string name="chime_ui_mute">Mute</string>
+    <string name="chime_ui_unmute">Unmute</string>
+    <string name="chime_ui_camera">Camera</string>
+    <string name="chime_ui_flip">Flip</string>
+    <string name="chime_ui_audio">Audio</string>
+    <string name="chime_ui_voice_focus">Voice Focus</string>
+    <string name="chime_ui_end">End</string>
+    <string name="chime_ui_permission_title">Permissions required</string>
+    <string name="chime_ui_permission_rationale">Microphone (and camera for video calls) permission is needed to join the call.</string>
+    <string name="chime_ui_permission_settings">Please enable microphone/camera permissions in App Settings to join the call.</string>
+    <string name="chime_ui_open_settings">Open Settings</string>
+    <string name="chime_ui_try_again">Try Again</string>
+    <string name="chime_ui_cancel">Cancel</string>
+</resources>

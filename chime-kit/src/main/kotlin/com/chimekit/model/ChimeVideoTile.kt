@@ -1,0 +1,23 @@
+package com.chimekit.model
+
+/**
+ * Represents an active video tile reported by Amazon Chime's `VideoTileObserver`.
+ *
+ * Unlike legacy implementations that fabricated placeholder `-1` tiles on attendee join,
+ * entries in [ChimeCallState.videoTiles] always correspond to real SDK video tiles.
+ *
+ * @property tileId Real Chime video tile identifier used for `bindVideoView` / `unbindVideoView`.
+ * @property attendeeId Attendee identifier that owns this video tile.
+ * @property externalUserId Optional display label resolved from the roster.
+ * @property isLocal Whether this tile renders the local camera stream.
+ * @property isContent Whether this tile represents a content/screen-share stream.
+ * @property isPaused Whether the video stream is currently paused.
+ */
+data class ChimeVideoTile(
+    val tileId: Int,
+    val attendeeId: String,
+    val externalUserId: String = "",
+    val isLocal: Boolean = false,
+    val isContent: Boolean = false,
+    val isPaused: Boolean = false
+)

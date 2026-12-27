@@ -1,0 +1,224 @@
+package com.chimekit.service
+
+import android.Manifest
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Binder
+import android.os.Build
+import android.os.IBinder
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import com.chimekit.internal.ChimeCallEngine
+import com.chimekit.internal.ChimeCallStateHolder
+import com.chimekit.model.ChimeAudioDevice
+import com.chimekit.model.ChimeCallConfig
+import com.chimekit.model.ChimeCallPhase
+import com.chimekit.model.ChimeEndReason
+import com.chimekit.model.ChimeMeetingCredentials
+import com.chimekit.view.ChimeVideoView
+
+/**
+ * Foreground [Service] that owns the live Amazon Chime call session so calls continue
+ * reliably when the app is backgrounded, rotated, or the screen is locked.
+ *
+ * Key Android 12–15 guarantees:
+ * - Uses `START_NOT_STICKY` so Android never restarts a dead call with a null intent.
+ * - Dynamically computes `ServiceInfo.FOREGROUND_SERVICE_TYPE_*` flags on API 34+ based on
+ *   actually granted runtime permissions (`microphone`, `camera` when permitted, and optional
+ *   `phoneCall` only when opted in via [ChimeCallConfig.usePhoneCallForegroundType]).
+ * - Holds zero static references to itself; UI clients observe immutable state via
+ *   [com.chimekit.ChimeCallClient].
+ */
+class ChimeCallService : Service() {
+
+    internal inner class LocalBinder : Binder() {
+        fun getService(): ChimeCallService = this@ChimeCallService
+    }
+
+    private val binder = LocalBinder()
+    private var engine: ChimeCallEngine? = null
+    private var activeConfig: ChimeCallConfig = ChimeCallConfig()
+    private var isForegroundStarted = false
+
+    override fun onBind(intent: Intent?): IBinder = binder
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START_CALL -> {
+                val credentials = IntentCompat.getParcelableExtra(
+                    intent,
+                    EXTRA_CREDENTIALS,
+                    ChimeMeetingCredentials::class.java
+                )
+                val config = IntentCompat.getParcelableExtra(
+                    intent,
+                    EXTRA_CONFIG,
+                    ChimeCallConfig::class.java
+                ) ?: ChimeCallConfig()
+
+                if (credentials == null) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                startCallInternal(credentials, config)
+            }
+
+            ACTION_TOGGLE_MUTE -> {
+                val currentMuted = ChimeCallStateHolder.state.value.isMuted
+                engine?.setMuted(!currentMuted)
+                updateNotification()
+            }
+
+            ACTION_TOGGLE_CAMERA -> {
+                val currentEnabled = ChimeCallStateHolder.state.value.isCameraEnabled
+                engine?.setCameraEnabled(!currentEnabled)
+            }
+
+            ACTION_END_CALL -> {
+                endCall(ChimeEndReason.LOCAL_HANGUP)
+            }
+
+            else -> {
+                if (engine == null) {
+                    stopSelf()
+                }
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        engine?.stop(ChimeEndReason.LOCAL_HANGUP)
+        engine = null
+        stopForegroundSafely()
+        super.onDestroy()
+    }
+
+    internal fun setMuted(muted: Boolean) {
+        engine?.setMuted(muted)
+        updateNotification()
+    }
+
+    internal fun setCameraEnabled(enabled: Boolean) {
+        engine?.setCameraEnabled(enabled)
+    }
+
+    internal fun switchCamera() {
+        engine?.switchCamera()
+    }
+
+    internal fun setVoiceFocusEnabled(enabled: Boolean) {
+        engine?.setVoiceFocusEnabled(enabled)
+    }
+
+    internal fun selectAudioDevice(device: ChimeAudioDevice) {
+        engine?.selectAudioDevice(device)
+    }
+
+    internal fun bindVideoView(tileId: Int, videoView: ChimeVideoView) {
+        engine?.bindVideoView(tileId, videoView)
+    }
+
+    internal fun unbindVideoView(tileId: Int) {
+        engine?.unbindVideoView(tileId)
+    }
+
+    internal fun endCall(reason: ChimeEndReason = ChimeEndReason.LOCAL_HANGUP) {
+        engine?.stop(reason)
+        engine = null
+        stopForegroundSafely()
+        stopSelf()
+    }
+
+    private fun startCallInternal(credentials: ChimeMeetingCredentials, config: ChimeCallConfig) {
+        activeConfig = config
+        promoteToForeground(config)
+
+        // Stop any previous session safely before starting the new one.
+        engine?.stop(ChimeEndReason.LOCAL_HANGUP)
+
+        val newEngine = ChimeCallEngine(applicationContext) {
+            stopForegroundSafely()
+            stopSelf()
+        }
+        engine = newEngine
+        newEngine.start(credentials, config)
+    }
+
+    private fun promoteToForeground(config: ChimeCallConfig) {
+        val notification = ChimeCallNotificationFactory.build(
+            context = this,
+            config = config,
+            isMuted = ChimeCallStateHolder.state.value.isMuted
+        )
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            var serviceType = 0
+            if (isPermissionGranted(Manifest.permission.RECORD_AUDIO)) {
+                serviceType = serviceType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
+            if (config.enableVideo && isPermissionGranted(Manifest.permission.CAMERA)) {
+                serviceType = serviceType or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            }
+            if (config.usePhoneCallForegroundType) {
+                serviceType = serviceType or ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+            }
+            if (serviceType != 0) {
+                startForeground(ChimeCallNotificationFactory.NOTIFICATION_ID, notification, serviceType)
+            } else {
+                startForeground(ChimeCallNotificationFactory.NOTIFICATION_ID, notification)
+            }
+        } else {
+            startForeground(ChimeCallNotificationFactory.NOTIFICATION_ID, notification)
+        }
+        isForegroundStarted = true
+    }
+
+    private fun updateNotification() {
+        if (!isForegroundStarted) return
+        val state = ChimeCallStateHolder.state.value
+        if (state.phase is ChimeCallPhase.Ended || state.phase is ChimeCallPhase.Idle) return
+
+        val notification = ChimeCallNotificationFactory.build(
+            context = this,
+            config = activeConfig,
+            isMuted = state.isMuted
+        )
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        manager?.notify(ChimeCallNotificationFactory.NOTIFICATION_ID, notification)
+    }
+
+    private fun stopForegroundSafely() {
+        if (!isForegroundStarted) return
+        isForegroundStarted = false
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
+    private fun isPermissionGranted(permission: String): Boolean {
+        return ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    internal companion object {
+        const val ACTION_START_CALL = "com.chimekit.action.START_CALL"
+        const val ACTION_TOGGLE_MUTE = "com.chimekit.action.TOGGLE_MUTE"
+        const val ACTION_TOGGLE_CAMERA = "com.chimekit.action.TOGGLE_CAMERA"
+        const val ACTION_END_CALL = "com.chimekit.action.END_CALL"
+
+        const val EXTRA_CREDENTIALS = "com.chimekit.extra.CREDENTIALS"
+        const val EXTRA_CONFIG = "com.chimekit.extra.CONFIG"
+
+        fun createStartIntent(
+            context: Context,
+            credentials: ChimeMeetingCredentials,
+            config: ChimeCallConfig
+        ): Intent = Intent(context, ChimeCallService::class.java).apply {
+            action = ACTION_START_CALL
+            putExtra(EXTRA_CREDENTIALS, credentials)
+            putExtra(EXTRA_CONFIG, config)
+        }
+    }
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chime_kit_notification_channel_name">Ongoing Calls</string>
+    <string name="chime_kit_notification_channel_description">Displays controls for active audio and video calls</string>
+    <string name="chime_kit_action_mute">Mute</string>
+    <string name="chime_kit_action_unmute">Unmute</string>
+    <string name="chime_kit_action_end_call">End Call</string>
+</resources>

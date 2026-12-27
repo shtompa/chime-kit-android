@@ -1,0 +1,563 @@
+package com.chimekit.internal
+
+import android.content.Context
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.AttendeeInfo
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.AudioVideoFacade
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.AudioVideoObserver
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.SignalUpdate
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.VolumeUpdate
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.audio.activespeakerdetector.ActiveSpeakerObserver
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.audio.activespeakerpolicy.DefaultActiveSpeakerPolicy
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoTileObserver
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoTileState
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.DefaultCameraCaptureSource
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.DefaultSurfaceTextureCaptureSourceFactory
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.gl.DefaultEglCoreFactory
+import com.amazonaws.services.chime.sdk.meetings.realtime.RealtimeObserver
+import com.amazonaws.services.chime.sdk.meetings.session.Attendee
+import com.amazonaws.services.chime.sdk.meetings.session.CreateAttendeeResponse
+import com.amazonaws.services.chime.sdk.meetings.session.CreateMeetingResponse
+import com.amazonaws.services.chime.sdk.meetings.session.DefaultMeetingSession
+import com.amazonaws.services.chime.sdk.meetings.session.MediaPlacement
+import com.amazonaws.services.chime.sdk.meetings.session.Meeting
+import com.amazonaws.services.chime.sdk.meetings.session.MeetingSessionConfiguration
+import com.amazonaws.services.chime.sdk.meetings.session.MeetingSessionStatus
+import com.amazonaws.services.chime.sdk.meetings.session.MeetingSessionStatusCode
+import com.amazonaws.services.chime.sdk.meetings.utils.logger.ConsoleLogger
+import com.amazonaws.services.chime.sdk.meetings.utils.logger.LogLevel
+import com.chimekit.model.ChimeAudioDevice
+import com.chimekit.model.ChimeAudioDeviceType
+import com.chimekit.model.ChimeCallConfig
+import com.chimekit.model.ChimeCallError
+import com.chimekit.model.ChimeCallErrorCode
+import com.chimekit.model.ChimeCallEvent
+import com.chimekit.model.ChimeCallPhase
+import com.chimekit.model.ChimeCallState
+import com.chimekit.model.ChimeEndReason
+import com.chimekit.model.ChimeMeetingCredentials
+import com.chimekit.model.ChimeNetworkQuality
+import com.chimekit.model.ChimeParticipant
+import com.chimekit.model.ChimeVideoTile
+import com.chimekit.state.ChimeCallStateReducer
+import com.chimekit.view.ChimeVideoView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Core Amazon Chime call engine owned exclusively by [com.chimekit.service.ChimeCallService].
+ *
+ * Encapsulates all AWS Chime SDK observers, camera capture, Voice Focus, audio routing,
+ * proximity sensor, network monitoring, and a structured coroutine duration timer.
+ *
+ * Fixes every critical lifecycle/concurrency defect from `android-main`:
+ * - Zero `lateinit` crash risk.
+ * - Idempotent `start()` and `stop()` via [AtomicBoolean] guards.
+ * - Real `tileId` tracking (no fabricated `-1` tiles or hardcoded `0` unbind bug).
+ * - Proper reconnect, dropped-session, and poor-network state propagation.
+ * - Structured [CoroutineScope] cancelled cleanly when the call ends.
+ */
+internal class ChimeCallEngine(
+    context: Context,
+    private val onCallEnded: (ChimeEndReason) -> Unit
+) {
+    private val appContext = context.applicationContext
+    private val logger = ConsoleLogger(LogLevel.INFO)
+    private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val isStarted = AtomicBoolean(false)
+    private val isStopped = AtomicBoolean(false)
+
+    private var audioVideo: AudioVideoFacade? = null
+    private var cameraCaptureSource: DefaultCameraCaptureSource? = null
+    private var audioDeviceController: AudioDeviceController? = null
+    private var proximityController: ProximityController? = null
+    private var networkMonitor: NetworkMonitor? = null
+    private var durationJob: Job? = null
+    private var config: ChimeCallConfig = ChimeCallConfig()
+    private var localAttendeeId: String? = null
+    private var localVideoTileId: Int? = null
+
+    private val audioVideoObserver = object : AudioVideoObserver {
+        override fun onAudioSessionStartedConnecting(reconnecting: Boolean) {
+            val phase = if (reconnecting) ChimeCallPhase.Reconnecting else ChimeCallPhase.Connecting
+            ChimeCallStateHolder.updateState { it.copy(phase = phase) }
+        }
+
+        override fun onAudioSessionStarted(reconnecting: Boolean) {
+            val meetingId = ChimeCallStateHolder.state.value.meetingId.orEmpty()
+            ChimeCallStateHolder.updateState {
+                it.copy(
+                    phase = ChimeCallPhase.Connected,
+                    networkQuality = ChimeNetworkQuality.GOOD
+                )
+            }
+            if (reconnecting) {
+                ChimeCallStateHolder.emitEvent(ChimeCallEvent.ConnectionRestored)
+            } else {
+                startDurationTimer()
+                if (config.enableVoiceFocus) {
+                    setVoiceFocusEnabled(true)
+                }
+                if (config.startMuted) {
+                    setMuted(true)
+                }
+                if (config.enableVideo) {
+                    setCameraEnabled(true)
+                }
+                ChimeCallStateHolder.emitEvent(ChimeCallEvent.CallStarted(meetingId))
+            }
+        }
+
+        override fun onAudioSessionDropped() {
+            ChimeCallStateHolder.updateState {
+                it.copy(
+                    phase = ChimeCallPhase.Reconnecting,
+                    networkQuality = ChimeNetworkQuality.LOST
+                )
+            }
+            ChimeCallStateHolder.emitEvent(ChimeCallEvent.ConnectionLost)
+        }
+
+        override fun onAudioSessionCancelledReconnect() {
+            val error = ChimeCallError(
+                code = ChimeCallErrorCode.RECONNECT_FAILED,
+                message = "Unable to reconnect to the call."
+            )
+            ChimeCallStateHolder.emitEvent(ChimeCallEvent.Error(error))
+            stop(ChimeEndReason.RECONNECT_FAILED)
+        }
+
+        override fun onAudioSessionStopped(sessionStatus: MeetingSessionStatus) {
+            val reason = when (sessionStatus.statusCode) {
+                MeetingSessionStatusCode.OK -> ChimeEndReason.LOCAL_HANGUP
+                MeetingSessionStatusCode.AudioCallEnded -> ChimeEndReason.MEETING_ENDED
+                MeetingSessionStatusCode.AudioJoinedFromAnotherDevice -> ChimeEndReason.REMOTE_REMOVED
+                else -> ChimeEndReason.UNKNOWN
+            }
+            stop(reason)
+        }
+
+        override fun onConnectionRecovered() {
+            ChimeCallStateHolder.updateState {
+                it.copy(
+                    phase = ChimeCallPhase.Connected,
+                    networkQuality = ChimeNetworkQuality.GOOD
+                )
+            }
+            ChimeCallStateHolder.emitEvent(ChimeCallEvent.ConnectionRestored)
+        }
+
+        override fun onConnectionBecamePoor() {
+            ChimeCallStateHolder.updateState {
+                it.copy(networkQuality = ChimeNetworkQuality.POOR)
+            }
+            ChimeCallStateHolder.emitEvent(ChimeCallEvent.ConnectionPoor)
+        }
+
+        override fun onVideoSessionStartedConnecting() = Unit
+
+        override fun onVideoSessionStarted(sessionStatus: MeetingSessionStatus) {
+            if (sessionStatus.statusCode != MeetingSessionStatusCode.OK) {
+                ChimeCallStateHolder.emitEvent(
+                    ChimeCallEvent.Error(
+                        ChimeCallError(
+                            code = ChimeCallErrorCode.CAMERA_ERROR,
+                            message = "Video session error: ${sessionStatus.statusCode}"
+                        )
+                    )
+                )
+            }
+        }
+
+        override fun onVideoSessionStopped(sessionStatus: MeetingSessionStatus) = Unit
+
+        override fun onRemoteVideoSourceAvailable(sources: List<com.amazonaws.services.chime.sdk.meetings.audiovideo.video.RemoteVideoSource>) = Unit
+
+        override fun onRemoteVideoSourceUnavailable(sources: List<com.amazonaws.services.chime.sdk.meetings.audiovideo.video.RemoteVideoSource>) = Unit
+
+        override fun onCameraSendAvailabilityUpdated(available: Boolean) = Unit
+    }
+
+    private val realtimeObserver = object : RealtimeObserver {
+        override fun onVolumeChanged(volumeUpdates: Array<VolumeUpdate>) {
+            ChimeCallStateHolder.updateState { state ->
+                var next = state
+                volumeUpdates.forEach { update ->
+                    val existing = next.participants.firstOrNull { it.attendeeId == update.attendeeInfo.attendeeId }
+                    if (existing != null) {
+                        val level = update.volumeLevel.value
+                        next = ChimeCallStateReducer.upsertParticipant(
+                            next,
+                            existing.copy(volumeLevel = level, isMuted = level < 0)
+                        )
+                    }
+                }
+                next
+            }
+        }
+
+        override fun onSignalStrengthChanged(signalUpdates: Array<SignalUpdate>) {
+            ChimeCallStateHolder.updateState { state ->
+                var next = state
+                signalUpdates.forEach { update ->
+                    val existing = next.participants.firstOrNull { it.attendeeId == update.attendeeInfo.attendeeId }
+                    if (existing != null) {
+                        next = ChimeCallStateReducer.upsertParticipant(
+                            next,
+                            existing.copy(signalStrength = update.signalStrength.value)
+                        )
+                    }
+                }
+                next
+            }
+        }
+
+        override fun onAttendeesJoined(attendeeInfo: Array<AttendeeInfo>) {
+            ChimeCallStateHolder.updateState { state ->
+                var next = state
+                attendeeInfo.forEach { info ->
+                    val isLocal = info.attendeeId == localAttendeeId
+                    next = ChimeCallStateReducer.upsertParticipant(
+                        next,
+                        ChimeParticipant(
+                            attendeeId = info.attendeeId,
+                            externalUserId = info.externalUserId,
+                            isLocal = isLocal
+                        )
+                    )
+                }
+                next
+            }
+        }
+
+        override fun onAttendeesLeft(attendeeInfo: Array<AttendeeInfo>) {
+            ChimeCallStateHolder.updateState { state ->
+                var next = state
+                attendeeInfo.forEach { info ->
+                    next = ChimeCallStateReducer.removeParticipant(next, info.attendeeId)
+                }
+                next
+            }
+        }
+
+        override fun onAttendeesDropped(attendeeInfo: Array<AttendeeInfo>) {
+            onAttendeesLeft(attendeeInfo)
+        }
+
+        override fun onAttendeesMuted(attendeeInfo: Array<AttendeeInfo>) {
+            updateMuteFlag(attendeeInfo, muted = true)
+        }
+
+        override fun onAttendeesUnmuted(attendeeInfo: Array<AttendeeInfo>) {
+            updateMuteFlag(attendeeInfo, muted = false)
+        }
+    }
+
+    private val videoTileObserver = object : VideoTileObserver {
+        override fun onVideoTileAdded(tileState: VideoTileState) {
+            if (tileState.isLocalTile) {
+                localVideoTileId = tileState.tileId
+            }
+            val tile = ChimeVideoTile(
+                tileId = tileState.tileId,
+                attendeeId = tileState.attendeeId,
+                isLocal = tileState.isLocalTile,
+                isContent = tileState.isContent,
+                isPaused = tileState.pauseState.ordinal != 0
+            )
+            ChimeCallStateHolder.updateState { ChimeCallStateReducer.upsertVideoTile(it, tile) }
+        }
+
+        override fun onVideoTileRemoved(tileState: VideoTileState) {
+            if (tileState.isLocalTile && localVideoTileId == tileState.tileId) {
+                localVideoTileId = null
+            }
+            ChimeCallStateHolder.updateState { ChimeCallStateReducer.removeVideoTile(it, tileState.tileId) }
+        }
+
+        override fun onVideoTilePaused(tileState: VideoTileState) {
+            val tile = ChimeVideoTile(
+                tileId = tileState.tileId,
+                attendeeId = tileState.attendeeId,
+                isLocal = tileState.isLocalTile,
+                isContent = tileState.isContent,
+                isPaused = true
+            )
+            ChimeCallStateHolder.updateState { ChimeCallStateReducer.upsertVideoTile(it, tile) }
+        }
+
+        override fun onVideoTileResumed(tileState: VideoTileState) {
+            val tile = ChimeVideoTile(
+                tileId = tileState.tileId,
+                attendeeId = tileState.attendeeId,
+                isLocal = tileState.isLocalTile,
+                isContent = tileState.isContent,
+                isPaused = false
+            )
+            ChimeCallStateHolder.updateState { ChimeCallStateReducer.upsertVideoTile(it, tile) }
+        }
+
+        override fun onVideoTileSizeChanged(tileState: VideoTileState) = Unit
+    }
+
+    private val activeSpeakerObserver = object : ActiveSpeakerObserver {
+        override val scoreCallbackIntervalMs: Int = 1000
+        override fun onActiveSpeakerDetected(attendeeInfo: Array<AttendeeInfo>) {
+            val ids = attendeeInfo.map { it.attendeeId }.toSet()
+            ChimeCallStateHolder.updateState { ChimeCallStateReducer.updateActiveSpeakers(it, ids) }
+        }
+    }
+
+    /**
+     * Starts a new Chime meeting session. Calling this more than once is a safe no-op.
+     */
+    fun start(credentials: ChimeMeetingCredentials, callConfig: ChimeCallConfig) {
+        if (!isStarted.compareAndSet(false, true)) return
+        config = callConfig
+        localAttendeeId = credentials.attendeeId
+
+        ChimeCallStateHolder.setState(
+            ChimeCallState(
+                phase = ChimeCallPhase.Connecting,
+                meetingId = credentials.meetingId,
+                localAttendeeId = credentials.attendeeId,
+                isVoiceFocusEnabled = callConfig.enableVoiceFocus,
+                isMuted = callConfig.startMuted
+            )
+        )
+
+        runCatching {
+            val sessionConfig = buildSessionConfiguration(credentials)
+            val session = DefaultMeetingSession(sessionConfig, logger, appContext)
+            val facade = session.audioVideo
+            audioVideo = facade
+
+            facade.addAudioVideoObserver(audioVideoObserver)
+            facade.addRealtimeObserver(realtimeObserver)
+            facade.addVideoTileObserver(videoTileObserver)
+            facade.addActiveSpeakerObserver(DefaultActiveSpeakerPolicy(), activeSpeakerObserver)
+
+            audioDeviceController = AudioDeviceController(appContext, facade) { devices, selected ->
+                ChimeCallStateHolder.updateState {
+                    it.copy(audioDevices = devices, selectedAudioDevice = selected)
+                }
+                if (selected != null) {
+                    ChimeCallStateHolder.emitEvent(ChimeCallEvent.AudioDeviceChanged(selected))
+                    updateProximityForAudioDevice(selected)
+                }
+            }.also { it.start(callConfig.startWithSpeakerphone) }
+
+            networkMonitor = NetworkMonitor(
+                context = appContext,
+                onAvailable = {
+                    ChimeCallStateHolder.updateState {
+                        if (it.networkQuality == ChimeNetworkQuality.LOST) {
+                            it.copy(networkQuality = ChimeNetworkQuality.GOOD)
+                        } else {
+                            it
+                        }
+                    }
+                },
+                onLost = {
+                    ChimeCallStateHolder.updateState {
+                        it.copy(networkQuality = ChimeNetworkQuality.LOST)
+                    }
+                    ChimeCallStateHolder.emitEvent(ChimeCallEvent.ConnectionLost)
+                }
+            ).also { it.start() }
+
+            if (callConfig.enableProximitySensor) {
+                proximityController = ProximityController.create(appContext) { isNear ->
+                    ChimeCallStateHolder.updateState { it.copy(isProximityNear = isNear) }
+                }
+            }
+
+            facade.start()
+        }.onFailure { throwable ->
+            val error = ChimeCallError(
+                code = ChimeCallErrorCode.SESSION_START_FAILED,
+                message = throwable.message ?: "Failed to start Amazon Chime session.",
+                cause = throwable
+            )
+            ChimeCallStateHolder.emitEvent(ChimeCallEvent.Error(error))
+            stop(ChimeEndReason.START_FAILED)
+        }
+    }
+
+    fun setMuted(muted: Boolean) {
+        val facade = audioVideo ?: return
+        val success = if (muted) facade.realtimeLocalMute() else facade.realtimeLocalUnmute()
+        if (success) {
+            ChimeCallStateHolder.updateState { it.copy(isMuted = muted) }
+        }
+    }
+
+    fun setCameraEnabled(enabled: Boolean) {
+        val facade = audioVideo ?: return
+        if (enabled) {
+            val captureSource = cameraCaptureSource ?: DefaultCameraCaptureSource(
+                appContext,
+                logger,
+                DefaultSurfaceTextureCaptureSourceFactory(logger, DefaultEglCoreFactory())
+            ).also { cameraCaptureSource = it }
+            captureSource.start()
+            facade.startLocalVideo(captureSource)
+        } else {
+            facade.stopLocalVideo()
+            cameraCaptureSource?.stop()
+        }
+        ChimeCallStateHolder.updateState { it.copy(isCameraEnabled = enabled) }
+    }
+
+    fun switchCamera() {
+        val source = cameraCaptureSource ?: return
+        source.switchCamera()
+        ChimeCallStateHolder.updateState { it.copy(isFrontCamera = !it.isFrontCamera) }
+    }
+
+    fun setVoiceFocusEnabled(enabled: Boolean) {
+        val facade = audioVideo ?: return
+        val ok = facade.realtimeSetVoiceFocusEnabled(enabled)
+        if (ok) {
+            ChimeCallStateHolder.updateState { it.copy(isVoiceFocusEnabled = enabled) }
+        }
+    }
+
+    fun selectAudioDevice(device: ChimeAudioDevice) {
+        audioDeviceController?.selectDevice(device)
+    }
+
+    fun bindVideoView(tileId: Int, videoView: ChimeVideoView) {
+        audioVideo?.bindVideoView(videoView.renderView, tileId)
+    }
+
+    fun unbindVideoView(tileId: Int) {
+        audioVideo?.unbindVideoView(tileId)
+    }
+
+    /**
+     * Stops the call session and releases all observers, camera, wake lock, network callback,
+     * and coroutine timer. Strictly idempotent — safe to call multiple times.
+     */
+    fun stop(reason: ChimeEndReason = ChimeEndReason.LOCAL_HANGUP) {
+        if (!isStopped.compareAndSet(false, true)) return
+
+        durationJob?.cancel()
+        durationJob = null
+
+        val facade = audioVideo
+        audioVideo = null
+
+        runCatching { localVideoTileId?.let { facade?.unbindVideoView(it) } }
+        localVideoTileId = null
+
+        runCatching { facade?.stopLocalVideo() }
+        runCatching { cameraCaptureSource?.stop() }
+        cameraCaptureSource = null
+
+        audioDeviceController?.stop()
+        audioDeviceController = null
+
+        proximityController?.stop()
+        proximityController = null
+
+        networkMonitor?.stop()
+        networkMonitor = null
+
+        if (facade != null) {
+            runCatching { facade.removeAudioVideoObserver(audioVideoObserver) }
+            runCatching { facade.removeRealtimeObserver(realtimeObserver) }
+            runCatching { facade.removeVideoTileObserver(videoTileObserver) }
+            runCatching { facade.removeActiveSpeakerObserver(activeSpeakerObserver) }
+            runCatching { facade.stop() }
+        }
+
+        ChimeCallStateHolder.updateState {
+            it.copy(
+                phase = ChimeCallPhase.Ended(reason),
+                isCameraEnabled = false,
+                isProximityNear = false
+            )
+        }
+        ChimeCallStateHolder.emitEvent(ChimeCallEvent.CallEnded(reason))
+        engineScope.cancel()
+        onCallEnded(reason)
+    }
+
+    private fun startDurationTimer() {
+        durationJob?.cancel()
+        durationJob = engineScope.launch {
+            while (isActive) {
+                delay(1000L)
+                ChimeCallStateHolder.updateState {
+                    it.copy(callDurationSeconds = it.callDurationSeconds + 1L)
+                }
+            }
+        }
+    }
+
+    private fun updateMuteFlag(attendeeInfo: Array<AttendeeInfo>, muted: Boolean) {
+        ChimeCallStateHolder.updateState { state ->
+            var next = state
+            attendeeInfo.forEach { info ->
+                val existing = next.participants.firstOrNull { it.attendeeId == info.attendeeId }
+                if (existing != null) {
+                    next = ChimeCallStateReducer.upsertParticipant(
+                        next,
+                        existing.copy(isMuted = muted)
+                    )
+                }
+                if (info.attendeeId == localAttendeeId) {
+                    next = next.copy(isMuted = muted)
+                }
+            }
+            next
+        }
+    }
+
+    private fun updateProximityForAudioDevice(device: ChimeAudioDevice) {
+        val controller = proximityController ?: return
+        val shouldUseProximity = config.enableProximitySensor &&
+            device.type == ChimeAudioDeviceType.HANDSET
+        if (shouldUseProximity) {
+            controller.start()
+        } else {
+            controller.stop()
+        }
+    }
+
+    private fun buildSessionConfiguration(
+        credentials: ChimeMeetingCredentials
+    ): MeetingSessionConfiguration {
+        val placement = credentials.mediaPlacement
+        val mediaPlacement = MediaPlacement(
+            audioFallbackUrl = placement.audioFallbackUrl,
+            audioHostUrl = placement.audioHostUrl,
+            signalingUrl = placement.signalingUrl,
+            turnControlUrl = placement.turnControlUrl,
+            eventIngestionUrl = placement.eventIngestionUrl
+        )
+        val meeting = Meeting(
+            externalMeetingId = credentials.externalMeetingId,
+            mediaPlacement = mediaPlacement,
+            mediaRegion = credentials.mediaRegion,
+            meetingId = credentials.meetingId
+        )
+        val attendee = Attendee(
+            attendeeId = credentials.attendeeId,
+            externalUserId = credentials.externalUserId,
+            joinToken = credentials.joinToken
+        )
+        return MeetingSessionConfiguration(
+            CreateMeetingResponse(meeting),
+            CreateAttendeeResponse(attendee)
+        )
+    }
+}

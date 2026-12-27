@@ -1,0 +1,217 @@
+package com.chimekit
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
+import androidx.core.content.ContextCompat
+import com.chimekit.callback.ChimeCallListener
+import com.chimekit.internal.ChimeCallListenerBridge
+import com.chimekit.internal.ChimeCallStateHolder
+import com.chimekit.model.ChimeAudioDevice
+import com.chimekit.model.ChimeCallConfig
+import com.chimekit.model.ChimeCallError
+import com.chimekit.model.ChimeCallErrorCode
+import com.chimekit.model.ChimeCallEvent
+import com.chimekit.model.ChimeCallPhase
+import com.chimekit.model.ChimeCallState
+import com.chimekit.model.ChimeEndReason
+import com.chimekit.model.ChimeMeetingCredentials
+import com.chimekit.permission.ChimePermissionHelper
+import com.chimekit.service.ChimeCallService
+import com.chimekit.view.ChimeVideoView
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.lang.ref.WeakReference
+
+/**
+ * Single public entry point for managing Amazon Chime audio/video calls with `chime-kit`.
+ *
+ * `ChimeCallClient` stores only `applicationContext` and communicates with [ChimeCallService]
+ * so your Activities and Fragments stay completely leak-free across rotations and backgrounding.
+ *
+ * ### Quick start (custom UI)
+ * ```kotlin
+ * val client = ChimeCallClient.getInstance(context)
+ * client.addListener(object : ChimeCallListener {
+ *     override fun onStateChanged(state: ChimeCallState) { render(state) }
+ *     override fun onEvent(event: ChimeCallEvent) { handleEvent(event) }
+ * })
+ *
+ * // After requesting permissions via ChimePermissionHelper:
+ * client.startCall(credentials, ChimeCallConfig(enableVideo = true))
+ * ```
+ *
+ * For a ready-made call screen, use `ChimeCallActivity.launch(...)` from `:chime-kit-ui`.
+ */
+class ChimeCallClient private constructor(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val listenerBridge = ChimeCallListenerBridge(
+        stateFlow = ChimeCallStateHolder.state,
+        eventFlow = ChimeCallStateHolder.events
+    )
+
+    private var serviceRef: WeakReference<ChimeCallService>? = null
+    private var isBound = false
+
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            val localBinder = service as? ChimeCallService.LocalBinder ?: return
+            serviceRef = WeakReference(localBinder.getService())
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            serviceRef = null
+            isBound = false
+        }
+    }
+
+    /** Immutable call state snapshot stream for Coroutines/Flow consumers. */
+    val callState: StateFlow<ChimeCallState> = ChimeCallStateHolder.state
+
+    /** One-shot call event stream (started, ended, connection drops, errors, missing permissions). */
+    val events: SharedFlow<ChimeCallEvent> = ChimeCallStateHolder.events
+
+    /** Returns `true` when a call is currently connecting, connected, or reconnecting. */
+    val isCallActive: Boolean
+        get() = when (callState.value.phase) {
+            is ChimeCallPhase.Connecting,
+            is ChimeCallPhase.Connected,
+            is ChimeCallPhase.Reconnecting -> true
+            is ChimeCallPhase.Idle,
+            is ChimeCallPhase.Ended -> false
+        }
+
+    /** Registers a main-thread [ChimeCallListener] and immediately delivers the current state. */
+    fun addListener(listener: ChimeCallListener) {
+        listenerBridge.addListener(listener)
+    }
+
+    /** Unregisters a previously added [ChimeCallListener]. */
+    fun removeListener(listener: ChimeCallListener) {
+        listenerBridge.removeListener(listener)
+    }
+
+    /**
+     * Validates required permissions, starts [ChimeCallService] as a foreground service,
+     * and joins the Chime meeting.
+     *
+     * If required permissions are missing, this does **not** start the service (preventing
+     * Android 14 `SecurityException` crashes) and instead emits [ChimeCallEvent.PermissionMissing]
+     * and returns `false`.
+     *
+     * @return `true` if the call service was started, `false` if required permissions were missing.
+     */
+    fun startCall(
+        credentials: ChimeMeetingCredentials,
+        config: ChimeCallConfig = ChimeCallConfig()
+    ): Boolean {
+        val missing = ChimePermissionHelper.missingRequiredPermissions(
+            context = appContext,
+            includeVideo = config.enableVideo
+        )
+        if (missing.isNotEmpty()) {
+            ChimeCallStateHolder.emitEvent(ChimeCallEvent.PermissionMissing(missing))
+            ChimeCallStateHolder.emitEvent(
+                ChimeCallEvent.Error(
+                    ChimeCallError(
+                        code = ChimeCallErrorCode.PERMISSION_MISSING,
+                        message = "Missing required call permissions: ${missing.joinToString()}"
+                    )
+                )
+            )
+            return false
+        }
+
+        val startIntent = ChimeCallService.createStartIntent(appContext, credentials, config)
+        ContextCompat.startForegroundService(appContext, startIntent)
+        bindServiceIfNeeded()
+        return true
+    }
+
+    /** Toggles the local microphone mute state. Safe no-op when no call is active. */
+    fun toggleMute() {
+        setMuted(!callState.value.isMuted)
+    }
+
+    /** Explicitly mutes or unmutes the local microphone. */
+    fun setMuted(muted: Boolean) {
+        serviceRef?.get()?.setMuted(muted)
+    }
+
+    /** Toggles the local camera stream on or off. Safe no-op when no call is active. */
+    fun toggleCamera() {
+        setCameraEnabled(!callState.value.isCameraEnabled)
+    }
+
+    /** Explicitly enables or disables the local camera stream. */
+    fun setCameraEnabled(enabled: Boolean) {
+        serviceRef?.get()?.setCameraEnabled(enabled)
+    }
+
+    /** Switches between front and rear cameras when local video is active. */
+    fun switchCamera() {
+        serviceRef?.get()?.switchCamera()
+    }
+
+    /** Enables or disables Amazon Voice Focus noise suppression. */
+    fun setVoiceFocusEnabled(enabled: Boolean) {
+        serviceRef?.get()?.setVoiceFocusEnabled(enabled)
+    }
+
+    /** Routes call audio to the selected [ChimeAudioDevice]. */
+    fun selectAudioDevice(device: ChimeAudioDevice) {
+        serviceRef?.get()?.selectAudioDevice(device)
+    }
+
+    /** Binds a real Chime [tileId] to the provided [ChimeVideoView]. */
+    fun bindVideoView(tileId: Int, videoView: ChimeVideoView) {
+        serviceRef?.get()?.bindVideoView(tileId, videoView)
+    }
+
+    /** Unbinds a previously bound Chime [tileId]. */
+    fun unbindVideoView(tileId: Int) {
+        serviceRef?.get()?.unbindVideoView(tileId)
+    }
+
+    /** Ends the active call cleanly and stops the foreground service. */
+    fun endCall(reason: ChimeEndReason = ChimeEndReason.LOCAL_HANGUP) {
+        val service = serviceRef?.get()
+        if (service != null) {
+            service.endCall(reason)
+        } else {
+            val stopIntent = Intent(appContext, ChimeCallService::class.java).apply {
+                action = ChimeCallService.ACTION_END_CALL
+            }
+            appContext.startService(stopIntent)
+        }
+        unbindServiceIfNeeded()
+    }
+
+    private fun bindServiceIfNeeded() {
+        if (isBound) return
+        val intent = Intent(appContext, ChimeCallService::class.java)
+        isBound = appContext.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+    }
+
+    private fun unbindServiceIfNeeded() {
+        if (!isBound) return
+        runCatching { appContext.unbindService(serviceConnection) }
+        serviceRef = null
+        isBound = false
+    }
+
+    companion object {
+        @Volatile
+        private var instance: ChimeCallClient? = null
+
+        /** Returns the process-wide [ChimeCallClient] singleton using `applicationContext`. */
+        fun getInstance(context: Context): ChimeCallClient {
+            return instance ?: synchronized(this) {
+                instance ?: ChimeCallClient(context.applicationContext).also { instance = it }
+            }
+        }
+    }
+}

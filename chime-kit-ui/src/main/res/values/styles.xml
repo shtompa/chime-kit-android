@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ChimeKit.Call" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/chime_call_bg</item>
+        <item name="android:statusBarColor">@color/chime_call_bg</item>
+        <item name="android:navigationBarColor">@color/chime_call_surface</item>
+        <item name="chimeCallBackground">@color/chime_call_bg</item>
+        <item name="chimeCallSurface">@color/chime_call_surface</item>
+        <item name="chimeCallAccent">@color/chime_call_accent</item>
+        <item name="chimeCallEndColor">@color/chime_call_end</item>
+        <item name="chimeCallTextPrimary">@color/chime_call_text_primary</item>
+        <item name="chimeCallTextSecondary">@color/chime_call_text_secondary</item>
+    </style>
+</resources>

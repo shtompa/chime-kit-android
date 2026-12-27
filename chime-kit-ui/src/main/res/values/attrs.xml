@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="chimeCallBackground" format="color" />
+    <attr name="chimeCallSurface" format="color" />
+    <attr name="chimeCallAccent" format="color" />
+    <attr name="chimeCallEndColor" format="color" />
+    <attr name="chimeCallTextPrimary" format="color" />
+    <attr name="chimeCallTextSecondary" format="color" />
+</resources>
