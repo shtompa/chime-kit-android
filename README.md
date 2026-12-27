@@ -1,6 +1,6 @@
 # `chime-kit` — Amazon Chime SDK Library for Android
 
-A modular, production-ready Android library wrapping **Amazon Chime SDK `0.25.4`**. It moves meeting lifecycle, foreground service management, Android 12–15 runtime permissions, audio device routing, proximity sensor handling, and network monitoring into a single reusable module—so consuming apps only wire credentials and UI.
+A modular, production-ready Android library wrapping **Amazon Chime SDK `0.25.5`**. It moves meeting lifecycle, foreground service management, Android 12–16 runtime permissions, audio device routing, proximity sensor handling, data messaging, call metrics, and network monitoring into a single reusable module—so consuming apps only wire credentials and UI.
 
 ---
 
@@ -15,15 +15,15 @@ chime-kit-android/
 
 | Module | Artifact ID | Responsibility |
 |---|---|---|
-| `:chime-kit` | `com.shtompa.chimekit:chime-kit:1.0.0` | `ChimeCallClient` facade, `ChimeCallService` foreground service, `ChimeCallEngine`, `ChimePermissionHelper`, `AudioDeviceController`, `ProximityController`, `NetworkMonitor`, `ChimeVideoView`, `StateFlow`/`SharedFlow` + `ChimeCallListener`. |
-| `:chime-kit-ui` | `com.shtompa.chimekit:chime-kit-ui:1.0.0` | Optional `ChimeCallActivity`, `ChimeCallFragment`, `AudioDeviceBottomSheet`, `VideoTileAdapter` (`DiffUtil`), and `AudioDeviceAdapter` (`DiffUtil`). |
+| `:chime-kit` | `com.shtompa.chimekit:chime-kit:1.1.0` | `ChimeCallClient` facade, `ChimeCallService` foreground service, `ChimeCallEngine`, `ChimePermissionHelper`, `AudioDeviceController`, `ProximityController`, `NetworkMonitor`, `ChimeVideoView`, data messages, call metrics, `StateFlow`/`SharedFlow` + `ChimeCallListener`. |
+| `:chime-kit-ui` | `com.shtompa.chimekit:chime-kit-ui:1.1.0` | Optional `ChimeCallActivity`, `ChimeCallFragment`, `AudioDeviceBottomSheet`, `VideoTileAdapter` (`DiffUtil`), and `AudioDeviceAdapter` (`DiffUtil`). |
 | `:sample` | — | Reference app demonstrating both `ChimeCallActivity.launch(...)` and custom UI integration via `ChimeCallListener`. |
 
 ### Key Requirements
 - **Minimum SDK:** API 24 (`Android 7.0`)
-- **Compile / Target SDK:** API 35 (`Android 15`)
+- **Compile / Target SDK:** API 36 (`Android 16`, requires AGP `8.9.0+`)
 - **JDK / Kotlin JVM Target:** `17`
-- **Amazon Chime SDK:** `software.aws.chimesdk:amazon-chime-sdk:0.25.4` (encapsulated inside `:chime-kit` — host apps never import AWS SDK classes directly)
+- **Amazon Chime SDK:** `software.aws.chimesdk:amazon-chime-sdk:0.25.5` (encapsulated inside `:chime-kit` — host apps never import AWS SDK classes directly; pulls `amazon-chime-sdk-media:0.25.4` transitively)
 - **Zero DI framework required:** No Hilt, Dagger, or Koin dependencies inside `:chime-kit` or `:chime-kit-ui`.
 
 ---
@@ -68,7 +68,7 @@ ChimeCallActivity.launch(
 `ChimePermissionHelper` handles API 24–35 permission rules cleanly:
 - **Required:** `RECORD_AUDIO`, plus `CAMERA` when `includeVideo = true`.
 - **Recommended (graceful degradation):** `BLUETOOTH_CONNECT` (API 31+) and `POST_NOTIFICATIONS` (API 33+). Calls still connect if these are denied (`ChimePermissionResult.GrantedWithDegraded`).
-- **Auto-merged manifest permissions:** `INTERNET`, `ACCESS_NETWORK_STATE`, `MODIFY_AUDIO_SETTINGS`, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `FOREGROUND_SERVICE_CAMERA`, and `FOREGROUND_SERVICE_PHONE_CALL` are already declared in [`chime-kit/src/main/AndroidManifest.xml`](chime-kit/src/main/AndroidManifest.xml).
+- **Auto-merged manifest permissions:** `INTERNET`, `ACCESS_NETWORK_STATE`, `MODIFY_AUDIO_SETTINGS`, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, and `FOREGROUND_SERVICE_CAMERA` are declared in [`chime-kit/src/main/AndroidManifest.xml`](chime-kit/src/main/AndroidManifest.xml). (`FOREGROUND_SERVICE_PHONE_CALL` is opt-in—declare it and add `phoneCall` to `foregroundServiceType` in your app manifest only if you enable `usePhoneCallForegroundType = true` with a Telecom `ConnectionService`.)
 
 ```kotlin
 // Reference: chime-kit/src/main/kotlin/com/chimekit/permission/ChimePermissionHelper.kt
@@ -123,9 +123,31 @@ lifecycleScope.launch {
 
 ```kotlin
 // Reference: chime-kit/src/main/kotlin/com/chimekit/view/ChimeVideoView.kt
+binding.videoView.scalingType = ChimeVideoScalingType.ASPECT_FILL // FIT, ASPECT_FILL, ASPECT_BALANCED
 client.bindVideoView(tile.tileId, binding.videoView)
+// Pause/resume remote video to save bandwidth:
+client.pauseRemoteVideoTile(tile.tileId)
+client.resumeRemoteVideoTile(tile.tileId)
 // Always unbind when the view is recycled or destroyed:
 client.unbindVideoView(tile.tileId)
+```
+
+#### 4. Data Messages & Call Diagnostics
+
+```kotlin
+// Subscribe and send real-time UTF-8 data messages
+client.subscribeToDataTopic("chat")
+client.sendDataMessage("chat", "Hello from Android!")
+
+// Observe incoming messages via client.events:
+//   is ChimeCallEvent.DataMessageReceived -> handle(event.message.text())
+
+// Observe periodic call metrics (bitrate, packet loss, RTT) via client.metrics
+lifecycleScope.launch {
+    repeatOnLifecycle(Lifecycle.State.STARTED) {
+        client.metrics.collect { snapshot -> logMetrics(snapshot.values) }
+    }
+}
 ```
 
 ---
@@ -189,8 +211,8 @@ dependencies {
 
 ```kotlin
 dependencies {
-    implementation("com.shtompa.chimekit:chime-kit:1.0.0")
-    implementation("com.shtompa.chimekit:chime-kit-ui:1.0.0") // Optional drop-in UI
+    implementation("com.shtompa.chimekit:chime-kit:1.1.0")
+    implementation("com.shtompa.chimekit:chime-kit-ui:1.1.0") // Optional drop-in UI
 }
 ```
 
@@ -202,11 +224,11 @@ No manual rules needed—[`chime-kit/consumer-rules.pro`](chime-kit/consumer-rul
 
 ## Build & Verification
 
-Requires **JDK 17** and **Android SDK API 35**.
+Requires **JDK 17** and **Android SDK API 36** (also verified via `.github/workflows/android-ci.yml`).
 
 ```bash
-./gradlew :chime-kit:testDebugUnitTest
-./gradlew :chime-kit:assembleRelease :chime-kit-ui:assembleRelease :sample:assembleDebug
+gradle :chime-kit:testDebugUnitTest
+gradle :chime-kit:assembleRelease :chime-kit-ui:assembleRelease :sample:assembleDebug
 ```
 
 > **Note:** Unit test suites exist for state reduction/sorting, API 24–35 permission evaluation, idempotent proximity sensor cleanup, and Flow-to-listener bridging. Run the Gradle commands above in Android Studio or CI with JDK 17 and Android SDK 35 to compile and verify the AARs and test results (the authoring machine did not have a JDK or Android SDK installed).
