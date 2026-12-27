@@ -8,15 +8,19 @@ A modular, production-ready Android library wrapping **Amazon Chime SDK `0.25.5`
 
 ```text
 chime-kit-android/
-├── chime-kit/       # Headless core engine, foreground service, permissions, models, callbacks & unit tests
-├── chime-kit-ui/    # Optional drop-in XML/ViewBinding call screen, DiffUtil adapters & audio picker
-└── sample/          # Minimal demo app showing both Drop-In UI and Custom UI modes
+├── chime-kit/              # Headless core engine, foreground service, permissions, models, callbacks & unit tests
+├── chime-kit-ui/           # Optional drop-in XML/ViewBinding call screen, DiffUtil adapters & audio picker
+├── chime-kit-screenshare/  # Optional manifest module for FOREGROUND_SERVICE_MEDIA_PROJECTION (Play-safe)
+├── chime-kit-ml/           # Optional ML background blur & replacement wrapper (Chime ML 0.3.3)
+└── sample/                 # Minimal demo app showing both Drop-In UI and Custom UI modes
 ```
 
 | Module | Artifact ID | Responsibility |
 |---|---|---|
-| `:chime-kit` | `com.shtompa.chimekit:chime-kit:1.1.0` | `ChimeCallClient` facade, `ChimeCallService` foreground service, `ChimeCallEngine`, `ChimePermissionHelper`, `AudioDeviceController`, `ProximityController`, `NetworkMonitor`, `ChimeVideoView`, data messages, call metrics, `StateFlow`/`SharedFlow` + `ChimeCallListener`. |
-| `:chime-kit-ui` | `com.shtompa.chimekit:chime-kit-ui:1.1.0` | Optional `ChimeCallActivity`, `ChimeCallFragment`, `AudioDeviceBottomSheet`, `VideoTileAdapter` (`DiffUtil`), and `AudioDeviceAdapter` (`DiffUtil`). |
+| `:chime-kit` | `com.shtompa.chimekit:chime-kit:1.2.0` | `ChimeCallClient` facade, `ChimeCallService` foreground service, `ChimeScreenShareService`, `ChimeCallEngine`, `ChimePermissionHelper`, `AudioDeviceController`, `ProximityController`, `NetworkMonitor`, `ChimeVideoView`, data messages, screen share, live captions, call metrics, `StateFlow`/`SharedFlow` + `ChimeCallListener`. |
+| `:chime-kit-ui` | `com.shtompa.chimekit:chime-kit-ui:1.2.0` | Optional `ChimeCallActivity`, `ChimeCallFragment`, `AudioDeviceBottomSheet`, `VideoTileAdapter` (`DiffUtil`), and `AudioDeviceAdapter` (`DiffUtil`). |
+| `:chime-kit-screenshare` | `com.shtompa.chimekit:chime-kit-screenshare:1.2.0` | Optional manifest-only module that merges `FOREGROUND_SERVICE_MEDIA_PROJECTION` and registers `ChimeScreenShareService`. |
+| `:chime-kit-ml` | `com.shtompa.chimekit:chime-kit-ml:1.2.0` | Optional `ChimeBackgroundFilter` and `ChimeBackgroundFilterController` wrapping Amazon Chime ML `0.3.3` background blur & replacement. |
 | `:sample` | — | Reference app demonstrating both `ChimeCallActivity.launch(...)` and custom UI integration via `ChimeCallListener`. |
 
 ### Key Requirements
@@ -132,20 +136,27 @@ client.resumeRemoteVideoTile(tile.tileId)
 client.unbindVideoView(tile.tileId)
 ```
 
-#### 4. Data Messages & Call Diagnostics
+#### 4. Data Messages, Screen Share, Live Captions & Call Diagnostics
 
 ```kotlin
 // Subscribe and send real-time UTF-8 data messages
 client.subscribeToDataTopic("chat")
 client.sendDataMessage("chat", "Hello from Android!")
 
+// Screen sharing (requires :chime-kit-screenshare; pass single-use MediaProjection result)
+client.startScreenShare(result.resultCode, result.data!!, maxBitRateKbps = 1500)
+client.stopScreenShare()
+
 // Observe incoming messages via client.events:
 //   is ChimeCallEvent.DataMessageReceived -> handle(event.message.text())
+//   is ChimeCallEvent.ScreenShareStarted -> updateShareUi(true)
+//   is ChimeCallEvent.ScreenShareStopped -> updateShareUi(false)
 
-// Observe periodic call metrics (bitrate, packet loss, RTT) via client.metrics
+// Observe live captions & periodic call metrics
 lifecycleScope.launch {
     repeatOnLifecycle(Lifecycle.State.STARTED) {
-        client.metrics.collect { snapshot -> logMetrics(snapshot.values) }
+        launch { client.transcripts.collect { event -> renderCaptions(event) } }
+        launch { client.metrics.collect { snapshot -> logMetrics(snapshot.values) } }
     }
 }
 ```
@@ -211,8 +222,20 @@ dependencies {
 
 ```kotlin
 dependencies {
-    implementation("com.shtompa.chimekit:chime-kit:1.1.0")
-    implementation("com.shtompa.chimekit:chime-kit-ui:1.1.0") // Optional drop-in UI
+    implementation("com.shtompa.chimekit:chime-kit:1.2.0")
+    implementation("com.shtompa.chimekit:chime-kit-ui:1.2.0")          // Optional drop-in UI
+    implementation("com.shtompa.chimekit:chime-kit-screenshare:1.2.0") // Optional MediaProjection manifest
+    implementation("com.shtompa.chimekit:chime-kit-ml:1.2.0")          // Optional background blur/replacement
+}
+```
+
+### APK Size Optimization
+
+For audio-only or minimal apps that do not need TFLite background filters or video codecs, exclude the transitive ML module or swap the media artifact:
+
+```kotlin
+implementation("com.shtompa.chimekit:chime-kit:1.2.0") {
+    exclude(group = "software.aws.chimesdk", module = "amazon-chime-sdk-machine-learning")
 }
 ```
 
@@ -224,11 +247,11 @@ No manual rules needed—[`chime-kit/consumer-rules.pro`](chime-kit/consumer-rul
 
 ## Build & Verification
 
-Requires **JDK 17** and **Android SDK API 36** (also verified via `.github/workflows/android-ci.yml`).
+Requires **JDK 17**, **Gradle `8.11.1`**, and **Android SDK API 36** (verified via `.github/workflows/android-ci.yml`; tagged releases attach AARs via `.github/workflows/release.yml`).
 
 ```bash
-gradle :chime-kit:testDebugUnitTest
-gradle :chime-kit:assembleRelease :chime-kit-ui:assembleRelease :sample:assembleDebug
+gradle :chime-kit:testDebugUnitTest :chime-kit-ml:testDebugUnitTest
+gradle :chime-kit:assembleRelease :chime-kit-ui:assembleRelease :chime-kit-screenshare:assembleRelease :chime-kit-ml:assembleRelease :sample:assembleDebug
 ```
 
 > **Note:** Unit test suites exist for state reduction/sorting, API 24–35 permission evaluation, idempotent proximity sensor cleanup, and Flow-to-listener bridging. Run the Gradle commands above in Android Studio or CI with JDK 17 and Android SDK 35 to compile and verify the AARs and test results (the authoring machine did not have a JDK or Android SDK installed).
