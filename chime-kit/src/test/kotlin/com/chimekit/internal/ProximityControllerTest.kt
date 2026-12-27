@@ -1,6 +1,7 @@
 package com.chimekit.internal
 
 import android.hardware.Sensor
+import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.PowerManager
 import io.mockk.every
@@ -24,7 +25,9 @@ class ProximityControllerTest {
         controller.start()
         controller.stop()
 
-        verify(exactly = 0) { sensorManager.registerListener(any(), any(), any()) }
+        verify(exactly = 0) {
+            sensorManager.registerListener(any<SensorEventListener>(), any<Sensor>(), any<Int>())
+        }
         assertEquals(listOf(false), updates)
     }
 
@@ -45,6 +48,6 @@ class ProximityControllerTest {
         controller.stop()
         controller.stop()
 
-        verify(exactly = 1) { sensorManager.unregisterListener(any()) }
+        verify(exactly = 1) { sensorManager.unregisterListener(any<SensorEventListener>()) }
     }
 }
