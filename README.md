@@ -15,8 +15,8 @@ chime-kit-android/
 
 | Module | Artifact ID | Responsibility |
 |---|---|---|
-| `:chime-kit` | `io.github.chimekit:chime-kit:1.0.0` | `ChimeCallClient` facade, `ChimeCallService` foreground service, `ChimeCallEngine`, `ChimePermissionHelper`, `AudioDeviceController`, `ProximityController`, `NetworkMonitor`, `ChimeVideoView`, `StateFlow`/`SharedFlow` + `ChimeCallListener`. |
-| `:chime-kit-ui` | `io.github.chimekit:chime-kit-ui:1.0.0` | Optional `ChimeCallActivity`, `ChimeCallFragment`, `AudioDeviceBottomSheet`, `VideoTileAdapter` (`DiffUtil`), and `AudioDeviceAdapter` (`DiffUtil`). |
+| `:chime-kit` | `com.shtompa.chimekit:chime-kit:1.0.0` | `ChimeCallClient` facade, `ChimeCallService` foreground service, `ChimeCallEngine`, `ChimePermissionHelper`, `AudioDeviceController`, `ProximityController`, `NetworkMonitor`, `ChimeVideoView`, `StateFlow`/`SharedFlow` + `ChimeCallListener`. |
+| `:chime-kit-ui` | `com.shtompa.chimekit:chime-kit-ui:1.0.0` | Optional `ChimeCallActivity`, `ChimeCallFragment`, `AudioDeviceBottomSheet`, `VideoTileAdapter` (`DiffUtil`), and `AudioDeviceAdapter` (`DiffUtil`). |
 | `:sample` | — | Reference app demonstrating both `ChimeCallActivity.launch(...)` and custom UI integration via `ChimeCallListener`. |
 
 ### Key Requirements
@@ -189,8 +189,8 @@ dependencies {
 
 ```kotlin
 dependencies {
-    implementation("io.github.chimekit:chime-kit:1.0.0")
-    implementation("io.github.chimekit:chime-kit-ui:1.0.0") // Optional drop-in UI
+    implementation("com.shtompa.chimekit:chime-kit:1.0.0")
+    implementation("com.shtompa.chimekit:chime-kit-ui:1.0.0") // Optional drop-in UI
 }
 ```
 

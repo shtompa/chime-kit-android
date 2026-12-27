@@ -61,7 +61,7 @@ dependencies {
 publishing {
     publications {
         register<MavenPublication>("release") {
-            groupId = "io.github.chimekit"
+            groupId = "com.shtompa.chimekit"
             artifactId = "chime-kit"
             version = "1.0.0"
 
