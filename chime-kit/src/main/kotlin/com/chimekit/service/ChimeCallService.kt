@@ -127,6 +127,14 @@ class ChimeCallService : Service() {
         engine?.unbindVideoView(tileId)
     }
 
+    internal fun pauseRemoteVideoTile(tileId: Int) {
+        engine?.pauseRemoteVideoTile(tileId)
+    }
+
+    internal fun resumeRemoteVideoTile(tileId: Int) {
+        engine?.resumeRemoteVideoTile(tileId)
+    }
+
     internal fun endCall(reason: ChimeEndReason = ChimeEndReason.LOCAL_HANGUP) {
         engine?.stop(reason)
         engine = null

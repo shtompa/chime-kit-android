@@ -442,6 +442,14 @@ internal class ChimeCallEngine(
         audioVideo?.unbindVideoView(tileId)
     }
 
+    fun pauseRemoteVideoTile(tileId: Int) {
+        audioVideo?.pauseRemoteVideoTile(tileId)
+    }
+
+    fun resumeRemoteVideoTile(tileId: Int) {
+        audioVideo?.resumeRemoteVideoTile(tileId)
+    }
+
     /**
      * Stops the call session and releases all observers, camera, wake lock, network callback,
      * and coroutine timer. Strictly idempotent — safe to call multiple times.

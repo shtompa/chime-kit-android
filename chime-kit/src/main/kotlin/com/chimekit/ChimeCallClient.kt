@@ -179,6 +179,16 @@ class ChimeCallClient private constructor(context: Context) {
         withService { it.unbindVideoView(tileId) }
     }
 
+    /** Pauses receiving video frames for a remote [tileId] to save bandwidth. */
+    fun pauseRemoteVideoTile(tileId: Int) {
+        withService { it.pauseRemoteVideoTile(tileId) }
+    }
+
+    /** Resumes receiving video frames for a previously paused remote [tileId]. */
+    fun resumeRemoteVideoTile(tileId: Int) {
+        withService { it.resumeRemoteVideoTile(tileId) }
+    }
+
     /** Ends the active call cleanly and stops the foreground service. */
     fun endCall(reason: ChimeEndReason = ChimeEndReason.LOCAL_HANGUP) {
         val service = serviceRef?.get()
