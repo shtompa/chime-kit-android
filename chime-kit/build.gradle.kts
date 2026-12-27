@@ -63,8 +63,8 @@ publishing {
     publications {
         register<MavenPublication>("release") {
             groupId = "com.shtompa.chimekit"
-            artifactId = "chime-kit"
-            version = "1.2.0"
+            artifactId = "core"
+            version = "1.2.2"
 
             afterEvaluate {
                 from(components["release"])
