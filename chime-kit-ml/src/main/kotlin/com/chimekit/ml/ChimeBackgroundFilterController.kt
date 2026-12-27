@@ -45,7 +45,7 @@ class ChimeBackgroundFilterController(context: Context) {
                     logger = logger,
                     eglCoreFactory = eglCoreFactory,
                     context = appContext,
-                    configurations = BackgroundBlurConfiguration(blurRadius = radius)
+                    configurations = BackgroundBlurConfiguration(blurStrength = radius)
                 )
                 blurProcessor = processor
                 source.addVideoSink(processor)
