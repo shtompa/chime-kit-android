@@ -87,6 +87,9 @@ class ChimeCallClient private constructor(context: Context) {
     /** Registers a main-thread [ChimeCallListener] and immediately delivers the current state. */
     fun addListener(listener: ChimeCallListener) {
         listenerBridge.addListener(listener)
+        if (isCallActive && serviceRef?.get() == null) {
+            bindServiceIfNeeded()
+        }
     }
 
     /** Unregisters a previously added [ChimeCallListener]. */
@@ -138,7 +141,7 @@ class ChimeCallClient private constructor(context: Context) {
 
     /** Explicitly mutes or unmutes the local microphone. */
     fun setMuted(muted: Boolean) {
-        serviceRef?.get()?.setMuted(muted)
+        withService { it.setMuted(muted) }
     }
 
     /** Toggles the local camera stream on or off. Safe no-op when no call is active. */
@@ -148,32 +151,32 @@ class ChimeCallClient private constructor(context: Context) {
 
     /** Explicitly enables or disables the local camera stream. */
     fun setCameraEnabled(enabled: Boolean) {
-        serviceRef?.get()?.setCameraEnabled(enabled)
+        withService { it.setCameraEnabled(enabled) }
     }
 
     /** Switches between front and rear cameras when local video is active. */
     fun switchCamera() {
-        serviceRef?.get()?.switchCamera()
+        withService { it.switchCamera() }
     }
 
     /** Enables or disables Amazon Voice Focus noise suppression. */
     fun setVoiceFocusEnabled(enabled: Boolean) {
-        serviceRef?.get()?.setVoiceFocusEnabled(enabled)
+        withService { it.setVoiceFocusEnabled(enabled) }
     }
 
     /** Routes call audio to the selected [ChimeAudioDevice]. */
     fun selectAudioDevice(device: ChimeAudioDevice) {
-        serviceRef?.get()?.selectAudioDevice(device)
+        withService { it.selectAudioDevice(device) }
     }
 
     /** Binds a real Chime [tileId] to the provided [ChimeVideoView]. */
     fun bindVideoView(tileId: Int, videoView: ChimeVideoView) {
-        serviceRef?.get()?.bindVideoView(tileId, videoView)
+        withService { it.bindVideoView(tileId, videoView) }
     }
 
     /** Unbinds a previously bound Chime [tileId]. */
     fun unbindVideoView(tileId: Int) {
-        serviceRef?.get()?.unbindVideoView(tileId)
+        withService { it.unbindVideoView(tileId) }
     }
 
     /** Ends the active call cleanly and stops the foreground service. */
@@ -188,6 +191,15 @@ class ChimeCallClient private constructor(context: Context) {
             appContext.startService(stopIntent)
         }
         unbindServiceIfNeeded()
+    }
+
+    private fun withService(action: (ChimeCallService) -> Unit) {
+        val service = serviceRef?.get()
+        if (service != null) {
+            action(service)
+        } else if (isCallActive) {
+            bindServiceIfNeeded()
+        }
     }
 
     private fun bindServiceIfNeeded() {
