@@ -14,6 +14,7 @@ import com.chimekit.model.ChimeCallConfig
 import com.chimekit.model.ChimeCallError
 import com.chimekit.model.ChimeCallErrorCode
 import com.chimekit.model.ChimeCallEvent
+import com.chimekit.model.ChimeCallMetrics
 import com.chimekit.model.ChimeCallPhase
 import com.chimekit.model.ChimeCallState
 import com.chimekit.model.ChimeEndReason
@@ -73,6 +74,9 @@ class ChimeCallClient private constructor(context: Context) {
 
     /** One-shot call event stream (started, ended, connection drops, errors, missing permissions). */
     val events: SharedFlow<ChimeCallEvent> = ChimeCallStateHolder.events
+
+    /** Periodic call diagnostics stream (bitrate, packet loss, RTT) emitted during active calls. */
+    val metrics: SharedFlow<ChimeCallMetrics> = ChimeCallStateHolder.metrics
 
     /** Returns `true` when a call is currently connecting, connected, or reconnecting. */
     val isCallActive: Boolean

@@ -8,6 +8,8 @@ import com.amazonaws.services.chime.sdk.meetings.audiovideo.SignalUpdate
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.VolumeUpdate
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.audio.activespeakerdetector.ActiveSpeakerObserver
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.audio.activespeakerpolicy.DefaultActiveSpeakerPolicy
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.metric.MetricsObserver
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.metric.ObservableMetric
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoTileObserver
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoTileState
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.DefaultCameraCaptureSource
@@ -33,6 +35,7 @@ import com.chimekit.model.ChimeCallConfig
 import com.chimekit.model.ChimeCallError
 import com.chimekit.model.ChimeCallErrorCode
 import com.chimekit.model.ChimeCallEvent
+import com.chimekit.model.ChimeCallMetrics
 import com.chimekit.model.ChimeCallPhase
 import com.chimekit.model.ChimeCallState
 import com.chimekit.model.ChimeDataMessage
@@ -336,6 +339,25 @@ internal class ChimeCallEngine(
         }
     }
 
+    private val metricsObserver = object : MetricsObserver {
+        override fun onMetricsReceived(metrics: Map<ObservableMetric, Any>) {
+            val readings = buildMap {
+                metrics.forEach { (metric, value) ->
+                    val numeric = (value as? Number)?.toDouble() ?: return@forEach
+                    put(metric.name, numeric)
+                }
+            }
+            if (readings.isNotEmpty()) {
+                ChimeCallStateHolder.emitMetrics(
+                    ChimeCallMetrics(
+                        timestampMs = System.currentTimeMillis(),
+                        values = readings
+                    )
+                )
+            }
+        }
+    }
+
     /**
      * Starts a new Chime meeting session. Calling this more than once is a safe no-op.
      */
@@ -364,6 +386,7 @@ internal class ChimeCallEngine(
             facade.addRealtimeObserver(realtimeObserver)
             facade.addVideoTileObserver(videoTileObserver)
             facade.addActiveSpeakerObserver(DefaultActiveSpeakerPolicy(), activeSpeakerObserver)
+            facade.addMetricsObserver(metricsObserver)
 
             audioDeviceController = AudioDeviceController(appContext, facade) { devices, selected ->
                 ChimeCallStateHolder.updateState {
@@ -527,6 +550,7 @@ internal class ChimeCallEngine(
             runCatching { facade.removeRealtimeObserver(realtimeObserver) }
             runCatching { facade.removeVideoTileObserver(videoTileObserver) }
             runCatching { facade.removeActiveSpeakerObserver(activeSpeakerObserver) }
+            runCatching { facade.removeMetricsObserver(metricsObserver) }
             runCatching { facade.stop() }
         }
 
