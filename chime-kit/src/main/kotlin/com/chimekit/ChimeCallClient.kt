@@ -14,6 +14,7 @@ import com.chimekit.model.ChimeCallConfig
 import com.chimekit.model.ChimeCallError
 import com.chimekit.model.ChimeCallErrorCode
 import com.chimekit.model.ChimeCallEvent
+import com.chimekit.model.ChimeCallMetrics
 import com.chimekit.model.ChimeCallPhase
 import com.chimekit.model.ChimeCallState
 import com.chimekit.model.ChimeEndReason
@@ -73,6 +74,9 @@ class ChimeCallClient private constructor(context: Context) {
 
     /** One-shot call event stream (started, ended, connection drops, errors, missing permissions). */
     val events: SharedFlow<ChimeCallEvent> = ChimeCallStateHolder.events
+
+    /** Periodic call diagnostics stream (bitrate, packet loss, RTT) emitted during active calls. */
+    val metrics: SharedFlow<ChimeCallMetrics> = ChimeCallStateHolder.metrics
 
     /** Returns `true` when a call is currently connecting, connected, or reconnecting. */
     val isCallActive: Boolean
@@ -177,6 +181,36 @@ class ChimeCallClient private constructor(context: Context) {
     /** Unbinds a previously bound Chime [tileId]. */
     fun unbindVideoView(tileId: Int) {
         withService { it.unbindVideoView(tileId) }
+    }
+
+    /** Pauses receiving video frames for a remote [tileId] to save bandwidth. */
+    fun pauseRemoteVideoTile(tileId: Int) {
+        withService { it.pauseRemoteVideoTile(tileId) }
+    }
+
+    /** Resumes receiving video frames for a previously paused remote [tileId]. */
+    fun resumeRemoteVideoTile(tileId: Int) {
+        withService { it.resumeRemoteVideoTile(tileId) }
+    }
+
+    /** Subscribes to real-time data messages on [topic]. Messages arrive as [ChimeCallEvent.DataMessageReceived]. */
+    fun subscribeToDataTopic(topic: String) {
+        withService { it.subscribeToDataTopic(topic) }
+    }
+
+    /** Unsubscribes from real-time data messages on [topic]. */
+    fun unsubscribeFromDataTopic(topic: String) {
+        withService { it.unsubscribeFromDataTopic(topic) }
+    }
+
+    /** Publishes raw [data] bytes to [topic] with optional [lifetimeMs] server retention. */
+    fun sendDataMessage(topic: String, data: ByteArray, lifetimeMs: Int = 0) {
+        withService { it.sendDataMessage(topic, data, lifetimeMs) }
+    }
+
+    /** Convenience overload that encodes [text] as UTF-8 and sends it on [topic]. */
+    fun sendDataMessage(topic: String, text: String, lifetimeMs: Int = 0) {
+        sendDataMessage(topic, text.toByteArray(Charsets.UTF_8), lifetimeMs)
     }
 
     /** Ends the active call cleanly and stops the foreground service. */

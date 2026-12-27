@@ -52,6 +52,9 @@ sealed class ChimeCallEvent {
     /** Emitted when the active audio output route changes. */
     data class AudioDeviceChanged(val device: ChimeAudioDevice) : ChimeCallEvent()
 
+    /** Emitted when a real-time data message arrives on a subscribed topic. */
+    data class DataMessageReceived(val message: ChimeDataMessage) : ChimeCallEvent()
+
     /** Emitted when a recoverable or fatal error occurs. */
     data class Error(val error: ChimeCallError) : ChimeCallEvent()
 }
