@@ -1,6 +1,7 @@
 package com.chimekit.internal
 
 import android.content.Context
+import android.content.Intent
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.AttendeeInfo
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.AudioVideoFacade
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.AudioVideoObserver
@@ -10,9 +11,14 @@ import com.amazonaws.services.chime.sdk.meetings.audiovideo.audio.activespeakerd
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.audio.activespeakerpolicy.DefaultActiveSpeakerPolicy
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.metric.MetricsObserver
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.metric.ObservableMetric
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.contentshare.ContentShareObserver
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.contentshare.ContentShareSource
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.contentshare.ContentShareStatus
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.LocalVideoConfiguration
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoTileObserver
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoTileState
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.DefaultCameraCaptureSource
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.DefaultScreenCaptureSource
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.DefaultSurfaceTextureCaptureSourceFactory
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.gl.DefaultEglCoreFactory
 import com.amazonaws.services.chime.sdk.meetings.realtime.RealtimeObserver
@@ -83,6 +89,7 @@ internal class ChimeCallEngine(
     private var audioVideo: AudioVideoFacade? = null
     private var eventAnalyticsController: com.amazonaws.services.chime.sdk.meetings.analytics.EventAnalyticsController? = null
     private var cameraCaptureSource: DefaultCameraCaptureSource? = null
+    private var screenCaptureSource: DefaultScreenCaptureSource? = null
     private var audioDeviceController: AudioDeviceController? = null
     private var proximityController: ProximityController? = null
     private var networkMonitor: NetworkMonitor? = null
@@ -341,6 +348,23 @@ internal class ChimeCallEngine(
         override fun onActiveSpeakerScoreChanged(scores: Map<AttendeeInfo, Double>) = Unit
     }
 
+    private val contentShareObserver = object : ContentShareObserver {
+        override fun onContentShareStarted() {
+            ChimeCallStateHolder.updateState { it.copy(isScreenSharing = true) }
+            ChimeCallStateHolder.emitEvent(ChimeCallEvent.ScreenShareStarted)
+        }
+
+        override fun onContentShareStopped(status: ContentShareStatus) {
+            runCatching { screenCaptureSource?.stop() }
+            screenCaptureSource = null
+            com.chimekit.service.ChimeScreenShareService.stop(appContext)
+            ChimeCallStateHolder.updateState { it.copy(isScreenSharing = false) }
+            ChimeCallStateHolder.emitEvent(
+                ChimeCallEvent.ScreenShareStopped(status.statusCode.name)
+            )
+        }
+    }
+
     private val metricsObserver = object : MetricsObserver {
         override fun onMetricsReceived(metrics: Map<ObservableMetric, Any>) {
             val readings = buildMap {
@@ -389,6 +413,7 @@ internal class ChimeCallEngine(
             facade.addRealtimeObserver(realtimeObserver)
             facade.addVideoTileObserver(videoTileObserver)
             facade.addActiveSpeakerObserver(DefaultActiveSpeakerPolicy(), activeSpeakerObserver)
+            facade.addContentShareObserver(contentShareObserver)
             facade.addMetricsObserver(metricsObserver)
 
             audioDeviceController = AudioDeviceController(appContext, facade) { devices, selected ->
@@ -518,6 +543,57 @@ internal class ChimeCallEngine(
     }
 
     /**
+     * Starts screen sharing using a single-use Android `MediaProjection` permission result.
+     * Caller must start [com.chimekit.service.ChimeScreenShareService] first on Android 10+.
+     */
+    fun startScreenShare(
+        permissionResultCode: Int,
+        permissionResultData: Intent,
+        maxBitRateKbps: Int = 1500
+    ) {
+        val facade = audioVideo ?: return
+        runCatching {
+            val source = DefaultScreenCaptureSource(
+                appContext,
+                logger,
+                DefaultSurfaceTextureCaptureSourceFactory(logger, DefaultEglCoreFactory()),
+                permissionResultCode,
+                permissionResultData
+            )
+            screenCaptureSource?.stop()
+            screenCaptureSource = source
+            source.start()
+            val contentShareSource = ContentShareSource().apply {
+                videoSource = source
+            }
+            val config = LocalVideoConfiguration(maxBitRateKbps = maxBitRateKbps)
+            facade.startContentShare(contentShareSource, config)
+        }.onFailure { throwable ->
+            runCatching { screenCaptureSource?.stop() }
+            screenCaptureSource = null
+            com.chimekit.service.ChimeScreenShareService.stop(appContext)
+            ChimeCallStateHolder.updateState { it.copy(isScreenSharing = false) }
+            ChimeCallStateHolder.emitEvent(
+                ChimeCallEvent.Error(
+                    ChimeCallError(
+                        code = ChimeCallErrorCode.CAMERA_ERROR,
+                        message = throwable.message ?: "Failed to start screen share.",
+                        cause = throwable
+                    )
+                )
+            )
+        }
+    }
+
+    fun stopScreenShare() {
+        runCatching { audioVideo?.stopContentShare() }
+        runCatching { screenCaptureSource?.stop() }
+        screenCaptureSource = null
+        com.chimekit.service.ChimeScreenShareService.stop(appContext)
+        ChimeCallStateHolder.updateState { it.copy(isScreenSharing = false) }
+    }
+
+    /**
      * Stops the call session and releases all observers, camera, wake lock, network callback,
      * and coroutine timer. Strictly idempotent — safe to call multiple times.
      */
@@ -533,6 +609,11 @@ internal class ChimeCallEngine(
 
         runCatching { localVideoTileId?.let { facade?.unbindVideoView(it) } }
         localVideoTileId = null
+
+        runCatching { facade?.stopContentShare() }
+        runCatching { screenCaptureSource?.stop() }
+        screenCaptureSource = null
+        com.chimekit.service.ChimeScreenShareService.stop(appContext)
 
         runCatching { facade?.stopLocalVideo() }
         runCatching { cameraCaptureSource?.stop() }
@@ -556,6 +637,7 @@ internal class ChimeCallEngine(
             runCatching { facade.removeRealtimeObserver(realtimeObserver) }
             runCatching { facade.removeVideoTileObserver(videoTileObserver) }
             runCatching { facade.removeActiveSpeakerObserver(activeSpeakerObserver) }
+            runCatching { facade.removeContentShareObserver(contentShareObserver) }
             runCatching { facade.removeMetricsObserver(metricsObserver) }
             runCatching { facade.stop() }
         }
@@ -564,6 +646,7 @@ internal class ChimeCallEngine(
             it.copy(
                 phase = ChimeCallPhase.Ended(reason),
                 isCameraEnabled = false,
+                isScreenSharing = false,
                 isProximityNear = false
             )
         }

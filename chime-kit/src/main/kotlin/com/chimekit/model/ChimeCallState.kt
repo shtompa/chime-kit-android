@@ -54,6 +54,7 @@ data class ChimeCallState(
     val localAttendeeId: String? = null,
     val isMuted: Boolean = false,
     val isCameraEnabled: Boolean = false,
+    val isScreenSharing: Boolean = false,
     val isVoiceFocusEnabled: Boolean = false,
     val isFrontCamera: Boolean = true,
     val callDurationSeconds: Long = 0L,

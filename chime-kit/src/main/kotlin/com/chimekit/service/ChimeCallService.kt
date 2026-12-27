@@ -147,6 +147,18 @@ class ChimeCallService : Service() {
         engine?.sendDataMessage(topic, data, lifetimeMs)
     }
 
+    internal fun startScreenShare(
+        permissionResultCode: Int,
+        permissionResultData: Intent,
+        maxBitRateKbps: Int
+    ) {
+        engine?.startScreenShare(permissionResultCode, permissionResultData, maxBitRateKbps)
+    }
+
+    internal fun stopScreenShare() {
+        engine?.stopScreenShare()
+    }
+
     internal fun endCall(reason: ChimeEndReason = ChimeEndReason.LOCAL_HANGUP) {
         engine?.stop(reason)
         engine = null

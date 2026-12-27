@@ -55,6 +55,12 @@ sealed class ChimeCallEvent {
     /** Emitted when a real-time data message arrives on a subscribed topic. */
     data class DataMessageReceived(val message: ChimeDataMessage) : ChimeCallEvent()
 
+    /** Emitted when local screen sharing starts. */
+    data object ScreenShareStarted : ChimeCallEvent()
+
+    /** Emitted when local screen sharing stops (locally or revoked by the OS). */
+    data class ScreenShareStopped(val reason: String? = null) : ChimeCallEvent()
+
     /** Emitted when a recoverable or fatal error occurs. */
     data class Error(val error: ChimeCallError) : ChimeCallEvent()
 }

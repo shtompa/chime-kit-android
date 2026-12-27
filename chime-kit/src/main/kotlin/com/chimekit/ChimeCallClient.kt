@@ -21,6 +21,7 @@ import com.chimekit.model.ChimeEndReason
 import com.chimekit.model.ChimeMeetingCredentials
 import com.chimekit.permission.ChimePermissionHelper
 import com.chimekit.service.ChimeCallService
+import com.chimekit.service.ChimeScreenShareService
 import com.chimekit.view.ChimeVideoView
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -211,6 +212,29 @@ class ChimeCallClient private constructor(context: Context) {
     /** Convenience overload that encodes [text] as UTF-8 and sends it on [topic]. */
     fun sendDataMessage(topic: String, text: String, lifetimeMs: Int = 0) {
         sendDataMessage(topic, text.toByteArray(Charsets.UTF_8), lifetimeMs)
+    }
+
+    /**
+     * Starts screen sharing using a single-use `MediaProjection` result from
+     * `MediaProjectionManager.createScreenCaptureIntent()`.
+     *
+     * Requires the optional `:chime-kit-screenshare` module (or an equivalent manifest entry for
+     * `FOREGROUND_SERVICE_MEDIA_PROJECTION` and [ChimeScreenShareService]).
+     */
+    fun startScreenShare(
+        permissionResultCode: Int,
+        permissionResultData: Intent,
+        maxBitRateKbps: Int = 1500
+    ) {
+        if (!isCallActive) return
+        ChimeScreenShareService.start(appContext)
+        withService { it.startScreenShare(permissionResultCode, permissionResultData, maxBitRateKbps) }
+    }
+
+    /** Stops active screen sharing and releases the `mediaProjection` foreground service. */
+    fun stopScreenShare() {
+        ChimeScreenShareService.stop(appContext)
+        withService { it.stopScreenShare() }
     }
 
     /** Ends the active call cleanly and stops the foreground service. */
