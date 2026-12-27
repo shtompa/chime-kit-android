@@ -31,7 +31,7 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Run unit tests
-        run: gradle :chime-kit:testDebugUnitTest --stacktrace
+        run: gradle :chime-kit:testDebugUnitTest :chime-kit-ml:testDebugUnitTest --stacktrace
 
       - name: Assemble release AARs and debug sample
-        run: gradle :chime-kit:assembleRelease :chime-kit-ui:assembleRelease :sample:assembleDebug --stacktrace
+        run: gradle :chime-kit:assembleRelease :chime-kit-ui:assembleRelease :chime-kit-screenshare:assembleRelease :chime-kit-ml:assembleRelease :sample:assembleDebug --stacktrace
