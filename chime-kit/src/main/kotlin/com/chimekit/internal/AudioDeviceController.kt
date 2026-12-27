@@ -43,7 +43,7 @@ internal class AudioDeviceController(
         refreshDevices(audioVideo.listAudioDevices())
 
         val preferred = if (preferSpeakerphone) {
-            deviceMap.values.firstOrNull { it.type == MediaDeviceType.AUDIO_SPEAKER }
+            deviceMap.values.firstOrNull { it.type == MediaDeviceType.AUDIO_BUILTIN_SPEAKER }
         } else {
             deviceMap.values.firstOrNull { it.type == MediaDeviceType.AUDIO_BLUETOOTH }
                 ?: deviceMap.values.firstOrNull { it.type == MediaDeviceType.AUDIO_WIRED_HEADSET }
@@ -94,7 +94,7 @@ internal class AudioDeviceController(
 
     private fun MediaDevice.toChimeAudioDevice(): ChimeAudioDevice {
         val mappedType = when (type) {
-            MediaDeviceType.AUDIO_SPEAKER -> ChimeAudioDeviceType.SPEAKER
+            MediaDeviceType.AUDIO_BUILTIN_SPEAKER -> ChimeAudioDeviceType.SPEAKER
             MediaDeviceType.AUDIO_HANDSET -> ChimeAudioDeviceType.HANDSET
             MediaDeviceType.AUDIO_WIRED_HEADSET -> ChimeAudioDeviceType.WIRED_HEADSET
             MediaDeviceType.AUDIO_BLUETOOTH -> ChimeAudioDeviceType.BLUETOOTH
