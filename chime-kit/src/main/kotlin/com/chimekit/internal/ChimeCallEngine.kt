@@ -22,6 +22,10 @@ import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.Defaul
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.DefaultSurfaceTextureCaptureSourceFactory
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.gl.DefaultEglCoreFactory
 import com.amazonaws.services.chime.sdk.meetings.realtime.RealtimeObserver
+import com.amazonaws.services.chime.sdk.meetings.realtime.Transcript
+import com.amazonaws.services.chime.sdk.meetings.realtime.TranscriptEvent
+import com.amazonaws.services.chime.sdk.meetings.realtime.TranscriptEventObserver
+import com.amazonaws.services.chime.sdk.meetings.realtime.TranscriptionStatus
 import com.amazonaws.services.chime.sdk.meetings.realtime.datamessage.DataMessage
 import com.amazonaws.services.chime.sdk.meetings.realtime.datamessage.DataMessageObserver
 import com.amazonaws.services.chime.sdk.meetings.session.Attendee
@@ -49,6 +53,7 @@ import com.chimekit.model.ChimeEndReason
 import com.chimekit.model.ChimeMeetingCredentials
 import com.chimekit.model.ChimeNetworkQuality
 import com.chimekit.model.ChimeParticipant
+import com.chimekit.model.ChimeTranscriptResult
 import com.chimekit.model.ChimeVideoTile
 import com.chimekit.state.ChimeCallStateReducer
 import com.chimekit.view.ChimeVideoView
@@ -365,6 +370,42 @@ internal class ChimeCallEngine(
         }
     }
 
+    private val transcriptEventObserver = object : TranscriptEventObserver {
+        override fun onTranscriptEventReceived(transcriptEvent: TranscriptEvent) {
+            when (transcriptEvent) {
+                is TranscriptionStatus -> {
+                    ChimeCallStateHolder.emitTranscript(
+                        ChimeTranscriptMapper.toStatusEvent(
+                            rawType = transcriptEvent.type.name,
+                            message = transcriptEvent.message,
+                            eventTimeMs = transcriptEvent.eventTimeMs
+                        )
+                    )
+                }
+
+                is Transcript -> {
+                    val mapped = transcriptEvent.results.map { result ->
+                        ChimeTranscriptResult(
+                            resultId = result.resultId,
+                            isPartial = result.isPartial,
+                            alternatives = result.alternatives.map { alt ->
+                                val speaker = alt.items.firstOrNull()?.attendee
+                                ChimeTranscriptMapper.toAlternative(
+                                    transcript = alt.transcript,
+                                    speakerAttendeeId = speaker?.attendeeId,
+                                    speakerExternalUserId = speaker?.externalUserId
+                                )
+                            }
+                        )
+                    }
+                    ChimeTranscriptMapper.toTranscriptEvent(mapped)?.let {
+                        ChimeCallStateHolder.emitTranscript(it)
+                    }
+                }
+            }
+        }
+    }
+
     private val metricsObserver = object : MetricsObserver {
         override fun onMetricsReceived(metrics: Map<ObservableMetric, Any>) {
             val readings = buildMap {
@@ -414,6 +455,7 @@ internal class ChimeCallEngine(
             facade.addVideoTileObserver(videoTileObserver)
             facade.addActiveSpeakerObserver(DefaultActiveSpeakerPolicy(), activeSpeakerObserver)
             facade.addContentShareObserver(contentShareObserver)
+            facade.addRealtimeTranscriptEventObserver(transcriptEventObserver)
             facade.addMetricsObserver(metricsObserver)
 
             audioDeviceController = AudioDeviceController(appContext, facade) { devices, selected ->
@@ -638,6 +680,7 @@ internal class ChimeCallEngine(
             runCatching { facade.removeVideoTileObserver(videoTileObserver) }
             runCatching { facade.removeActiveSpeakerObserver(activeSpeakerObserver) }
             runCatching { facade.removeContentShareObserver(contentShareObserver) }
+            runCatching { facade.removeRealtimeTranscriptEventObserver(transcriptEventObserver) }
             runCatching { facade.removeMetricsObserver(metricsObserver) }
             runCatching { facade.stop() }
         }

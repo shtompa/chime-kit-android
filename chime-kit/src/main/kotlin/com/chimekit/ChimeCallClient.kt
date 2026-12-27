@@ -19,6 +19,7 @@ import com.chimekit.model.ChimeCallPhase
 import com.chimekit.model.ChimeCallState
 import com.chimekit.model.ChimeEndReason
 import com.chimekit.model.ChimeMeetingCredentials
+import com.chimekit.model.ChimeTranscriptEvent
 import com.chimekit.permission.ChimePermissionHelper
 import com.chimekit.service.ChimeCallService
 import com.chimekit.service.ChimeScreenShareService
@@ -78,6 +79,9 @@ class ChimeCallClient private constructor(context: Context) {
 
     /** Periodic call diagnostics stream (bitrate, packet loss, RTT) emitted during active calls. */
     val metrics: SharedFlow<ChimeCallMetrics> = ChimeCallStateHolder.metrics
+
+    /** Live captions/transcription event stream emitted when meeting transcription is active. */
+    val transcripts: SharedFlow<ChimeTranscriptEvent> = ChimeCallStateHolder.transcripts
 
     /** Returns `true` when a call is currently connecting, connected, or reconnecting. */
     val isCallActive: Boolean

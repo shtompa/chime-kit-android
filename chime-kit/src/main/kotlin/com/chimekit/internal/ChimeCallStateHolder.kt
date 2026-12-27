@@ -3,6 +3,7 @@ package com.chimekit.internal
 import com.chimekit.model.ChimeCallEvent
 import com.chimekit.model.ChimeCallMetrics
 import com.chimekit.model.ChimeCallState
+import com.chimekit.model.ChimeTranscriptEvent
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -34,6 +35,12 @@ internal object ChimeCallStateHolder {
     )
     val metrics: SharedFlow<ChimeCallMetrics> = _metrics.asSharedFlow()
 
+    private val _transcripts = MutableSharedFlow<ChimeTranscriptEvent>(
+        replay = 0,
+        extraBufferCapacity = 64
+    )
+    val transcripts: SharedFlow<ChimeTranscriptEvent> = _transcripts.asSharedFlow()
+
     fun updateState(transform: (ChimeCallState) -> ChimeCallState) {
         _state.update(transform)
     }
@@ -48,6 +55,10 @@ internal object ChimeCallStateHolder {
 
     fun emitMetrics(metrics: ChimeCallMetrics) {
         _metrics.tryEmit(metrics)
+    }
+
+    fun emitTranscript(event: ChimeTranscriptEvent) {
+        _transcripts.tryEmit(event)
     }
 
     fun reset() {
