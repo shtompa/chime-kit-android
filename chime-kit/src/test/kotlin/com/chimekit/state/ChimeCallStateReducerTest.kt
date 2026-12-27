@@ -78,4 +78,38 @@ class ChimeCallStateReducerTest {
         assertEquals(1, ChimeCallStateReducer.computeClampedPageIndex(totalTiles = 6, pageSize = 4, currentIndex = 5))
         assertEquals(1, ChimeCallStateReducer.computeClampedPageIndex(totalTiles = 8, pageSize = 4, currentIndex = 1))
     }
+
+    @Test
+    fun updateActiveSpeakers_resortsParticipantsAndMarksSpeakingFlags() {
+        val initial = ChimeCallState(
+            participants = listOf(
+                ChimeParticipant("a-1", "Adam"),
+                ChimeParticipant("z-1", "Zoe")
+            )
+        )
+        val updated = ChimeCallStateReducer.updateActiveSpeakers(initial, setOf("z-1"))
+
+        assertEquals(listOf("z-1", "a-1"), updated.participants.map { it.attendeeId })
+        assertTrue(updated.participants.first().isSpeaking)
+        assertEquals(setOf("z-1"), updated.activeSpeakerIds)
+    }
+
+    @Test
+    fun upsertVideoTile_placesLocalBeforeRegularAndContentTiles() {
+        var state = ChimeCallState()
+        state = ChimeCallStateReducer.upsertVideoTile(
+            state,
+            ChimeVideoTile(tileId = 20, attendeeId = "r-2", isLocal = false, isContent = true)
+        )
+        state = ChimeCallStateReducer.upsertVideoTile(
+            state,
+            ChimeVideoTile(tileId = 10, attendeeId = "r-1", isLocal = false, isContent = false)
+        )
+        state = ChimeCallStateReducer.upsertVideoTile(
+            state,
+            ChimeVideoTile(tileId = 5, attendeeId = "me", isLocal = true, isContent = false)
+        )
+
+        assertEquals(listOf(5, 10, 20), state.videoTiles.map { it.tileId })
+    }
 }
