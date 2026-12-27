@@ -21,4 +21,5 @@ rootProject.name = "chime-kit-android"
 include(":chime-kit")
 include(":chime-kit-ui")
 include(":chime-kit-screenshare")
+include(":chime-kit-ml")
 include(":sample")
