@@ -81,6 +81,7 @@ internal class ChimeCallEngine(
     private val isStopped = AtomicBoolean(false)
 
     private var audioVideo: AudioVideoFacade? = null
+    private var eventAnalyticsController: com.amazonaws.services.chime.sdk.meetings.analytics.EventAnalyticsController? = null
     private var cameraCaptureSource: DefaultCameraCaptureSource? = null
     private var audioDeviceController: AudioDeviceController? = null
     private var proximityController: ProximityController? = null
@@ -337,6 +338,7 @@ internal class ChimeCallEngine(
             val ids = attendeeInfo.map { it.attendeeId }.toSet()
             ChimeCallStateHolder.updateState { ChimeCallStateReducer.updateActiveSpeakers(it, ids) }
         }
+        override fun onActiveSpeakerScoreChanged(scores: Map<AttendeeInfo, Double>) = Unit
     }
 
     private val metricsObserver = object : MetricsObserver {
@@ -379,6 +381,7 @@ internal class ChimeCallEngine(
         runCatching {
             val sessionConfig = buildSessionConfiguration(credentials)
             val session = DefaultMeetingSession(sessionConfig, logger, appContext)
+            eventAnalyticsController = session.eventAnalyticsController
             val facade = session.audioVideo
             audioVideo = facade
 
@@ -446,10 +449,12 @@ internal class ChimeCallEngine(
     fun setCameraEnabled(enabled: Boolean) {
         val facade = audioVideo ?: return
         if (enabled) {
+            val analytics = eventAnalyticsController ?: return
             val captureSource = cameraCaptureSource ?: DefaultCameraCaptureSource(
                 appContext,
                 logger,
-                DefaultSurfaceTextureCaptureSourceFactory(logger, DefaultEglCoreFactory())
+                DefaultSurfaceTextureCaptureSourceFactory(logger, DefaultEglCoreFactory()),
+                analytics
             ).also { cameraCaptureSource = it }
             captureSource.start()
             facade.startLocalVideo(captureSource)
@@ -524,6 +529,7 @@ internal class ChimeCallEngine(
 
         val facade = audioVideo
         audioVideo = null
+        eventAnalyticsController = null
 
         runCatching { localVideoTileId?.let { facade?.unbindVideoView(it) } }
         localVideoTileId = null
@@ -613,22 +619,22 @@ internal class ChimeCallEngine(
     ): MeetingSessionConfiguration {
         val placement = credentials.mediaPlacement
         val mediaPlacement = MediaPlacement(
-            audioFallbackUrl = placement.audioFallbackUrl,
-            audioHostUrl = placement.audioHostUrl,
-            signalingUrl = placement.signalingUrl,
-            turnControlUrl = placement.turnControlUrl,
-            eventIngestionUrl = placement.eventIngestionUrl
+            AudioFallbackUrl = placement.audioFallbackUrl,
+            AudioHostUrl = placement.audioHostUrl,
+            SignalingUrl = placement.signalingUrl,
+            TurnControlUrl = placement.turnControlUrl,
+            EventIngestionUrl = placement.eventIngestionUrl
         )
         val meeting = Meeting(
-            externalMeetingId = credentials.externalMeetingId,
-            mediaPlacement = mediaPlacement,
-            mediaRegion = credentials.mediaRegion,
-            meetingId = credentials.meetingId
+            ExternalMeetingId = credentials.externalMeetingId,
+            MediaPlacement = mediaPlacement,
+            MediaRegion = credentials.mediaRegion,
+            MeetingId = credentials.meetingId
         )
         val attendee = Attendee(
-            attendeeId = credentials.attendeeId,
-            externalUserId = credentials.externalUserId,
-            joinToken = credentials.joinToken
+            AttendeeId = credentials.attendeeId,
+            ExternalUserId = credentials.externalUserId,
+            JoinToken = credentials.joinToken
         )
         return MeetingSessionConfiguration(
             CreateMeetingResponse(meeting),
