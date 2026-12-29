@@ -1,7 +1,7 @@
 [versions]
 agp = "8.9.1"
 kotlin = "2.0.21"
-coroutines = "1.9.0"
+coroutines = "1.10.2"
 chimeSdk = "0.25.5"
 chimeMl = "0.3.3"
 androidxCore = "1.15.0"
