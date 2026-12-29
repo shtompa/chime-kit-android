@@ -10,7 +10,6 @@ updates:
       timezone: "Asia/Kolkata"
     commit-message:
       prefix: "chore(ci)"
-      include: "scope"
     labels:
       - "dependencies"
       - "ci"
@@ -29,7 +28,6 @@ updates:
       timezone: "Asia/Kolkata"
     commit-message:
       prefix: "chore(deps)"
-      include: "scope"
     labels:
       - "dependencies"
     groups:
@@ -44,4 +42,23 @@ updates:
           - "io.mockk:*"
           - "app.cash.turbine:*"
           - "org.jetbrains.kotlinx:kotlinx-coroutines-test"
+    # Keep version updates compatible with Gradle 8.11.1 + AGP 8.9.1 + Kotlin 2.0.21.
+    # Remove these ignores when performing a coordinated Gradle/AGP/Kotlin upgrade.
+    ignore:
+      - dependency-name: "com.android.application"
+        update-types: [ "version-update:semver-major" ]
+      - dependency-name: "com.android.library"
+        update-types: [ "version-update:semver-major" ]
+      - dependency-name: "org.jetbrains.kotlin.android"
+        versions: [ ">= 2.2.0" ]
+      - dependency-name: "org.jetbrains.kotlin.plugin.parcelize"
+        versions: [ ">= 2.2.0" ]
+      - dependency-name: "org.jetbrains.kotlinx:kotlinx-coroutines-core"
+        versions: [ ">= 1.11.0" ]
+      - dependency-name: "org.jetbrains.kotlinx:kotlinx-coroutines-android"
+        versions: [ ">= 1.11.0" ]
+      - dependency-name: "org.jetbrains.kotlinx:kotlinx-coroutines-test"
+        versions: [ ">= 1.11.0" ]
+      - dependency-name: "androidx.core:core-ktx"
+        versions: [ ">= 1.20.0" ]
     open-pull-requests-limit: 5
