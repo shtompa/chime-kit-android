@@ -1,0 +1,10 @@
+# Default owner for all files
+* @shtompa
+
+# Extra visibility on CI/CD, build, and dependency configuration
+/.github/ @shtompa
+/build.gradle.kts @shtompa
+/settings.gradle.kts @shtompa
+/gradle.properties @shtompa
+/gradle/ @shtompa
+/jitpack.yml @shtompa

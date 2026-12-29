@@ -32,6 +32,11 @@ captures/
 *.keystore
 *.p12
 *.pepk
+*.pem
+*.key
+.env
+.env.*
+!.env.example
 google-services.json
 secrets.properties
 
