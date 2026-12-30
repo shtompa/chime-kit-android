@@ -2,7 +2,6 @@ package com.chimekit.ml
 
 import android.content.Context
 import android.graphics.Bitmap
-import androidx.annotation.RestrictTo
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.VideoCaptureSource
 import com.chimekit.video.ChimeVideoFilterProvider
 
@@ -52,14 +51,12 @@ internal class ControllerBackedFilterProvider(
 
     private var controller: ChimeBackgroundFilterController? = null
 
-    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     override fun attach(rawCaptureSource: Any): Any? {
         val captureSource = rawCaptureSource as? VideoCaptureSource ?: return null
         val activeController = controller ?: controllerFactory().also { controller = it }
         return activeController.apply(filter, captureSource)
     }
 
-    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     override fun detach(rawCaptureSource: Any) {
         val activeController = controller ?: return
         controller = null
