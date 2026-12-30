@@ -2,8 +2,6 @@
 <resources>
     <style name="Theme.ChimeKit.Call" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:windowBackground">@color/chime_call_bg</item>
-        <item name="android:statusBarColor">@color/chime_call_bg</item>
-        <item name="android:navigationBarColor">@color/chime_call_surface</item>
         <item name="chimeCallBackground">@color/chime_call_bg</item>
         <item name="chimeCallSurface">@color/chime_call_surface</item>
         <item name="chimeCallAccent">@color/chime_call_accent</item>

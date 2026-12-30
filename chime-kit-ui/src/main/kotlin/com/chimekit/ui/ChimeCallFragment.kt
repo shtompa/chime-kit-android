@@ -1,11 +1,14 @@
 package com.chimekit.ui
 
+import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.core.os.bundleOf
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -17,6 +20,7 @@ import com.chimekit.model.ChimeCallPhase
 import com.chimekit.model.ChimeCallState
 import com.chimekit.model.ChimeNetworkQuality
 import com.chimekit.ui.adapter.VideoTileAdapter
+import com.chimekit.ui.adapter.VideoTileUiItem
 import com.chimekit.ui.databinding.FragmentChimeCallBinding
 import kotlinx.coroutines.launch
 
@@ -39,13 +43,22 @@ class ChimeCallFragment : Fragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
-        _binding = FragmentChimeCallBinding.inflate(inflater, container, false)
+        val themedInflater = ChimeUiThemeHelper.ensureTheme(inflater, requireContext())
+        _binding = FragmentChimeCallBinding.inflate(themedInflater, container, false)
         return binding.root
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         client = ChimeCallClient.getInstance(requireContext())
+        applyEdgeToEdgeInsets()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+            activity?.isInPictureInPictureMode == true
+        ) {
+            isCompactMode = true
+        }
+        applyCompactMode()
 
         videoAdapter = VideoTileAdapter(
             onBindTile = { tileId, videoView -> client.bindVideoView(tileId, videoView) },
@@ -80,13 +93,48 @@ class ChimeCallFragment : Fragment() {
         }
     }
 
+    private fun applyEdgeToEdgeInsets() {
+        val header = binding.headerBar
+        val headerStart = header.paddingStart
+        val headerTop = header.paddingTop
+        val headerEnd = header.paddingEnd
+        val headerBottom = header.paddingBottom
+
+        val controls = binding.controlBar
+        val controlsStart = controls.paddingStart
+        val controlsTop = controls.paddingTop
+        val controlsEnd = controls.paddingEnd
+        val controlsBottom = controls.paddingBottom
+
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            header.setPaddingRelative(
+                headerStart + insets.left,
+                headerTop + insets.top,
+                headerEnd + insets.right,
+                headerBottom
+            )
+            controls.setPaddingRelative(
+                controlsStart + insets.left,
+                controlsTop,
+                controlsEnd + insets.right,
+                controlsBottom + insets.bottom
+            )
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(binding.root)
+    }
+
     private fun renderState(state: ChimeCallState) {
         binding.txtCallStatus.text = when (state.phase) {
             is ChimeCallPhase.Idle,
             is ChimeCallPhase.Connecting -> getString(R.string.chime_ui_connecting)
-            is ChimeCallPhase.Connected -> state.selectedAudioDevice?.label ?: "Connected"
+            is ChimeCallPhase.Connected ->
+                state.selectedAudioDevice?.label ?: getString(R.string.chime_ui_connected)
             is ChimeCallPhase.Reconnecting -> getString(R.string.chime_ui_reconnecting)
-            is ChimeCallPhase.Ended -> "Call ended"
+            is ChimeCallPhase.Ended -> getString(R.string.chime_ui_call_ended)
         }
 
         binding.txtParticipants.text = getString(
@@ -96,14 +144,26 @@ class ChimeCallFragment : Fragment() {
 
         binding.txtDuration.text = ChimeCallDurationFormatter.format(state.callDurationSeconds)
 
-        binding.txtNetworkBanner.visibility = when (state.networkQuality) {
-            ChimeNetworkQuality.POOR, ChimeNetworkQuality.LOST -> View.VISIBLE
-            else -> View.GONE
+        binding.txtNetworkBanner.visibility = if (!isCompactMode &&
+            (state.networkQuality == ChimeNetworkQuality.POOR ||
+                state.networkQuality == ChimeNetworkQuality.LOST)
+        ) {
+            View.VISIBLE
+        } else {
+            View.GONE
         }
 
         val hasTiles = state.videoTiles.isNotEmpty()
         binding.txtAudioOnlyPlaceholder.visibility = if (hasTiles) View.GONE else View.VISIBLE
-        videoAdapter.submitList(state.videoTiles)
+
+        val participantsById = state.participants.associateBy { it.attendeeId }
+        val tileItems = state.videoTiles.map { tile ->
+            val participant = participantsById[tile.attendeeId]
+            val isMuted = if (tile.isLocal) state.isMuted else participant?.isMuted == true
+            val isSpeaking = tile.attendeeId in state.activeSpeakerIds
+            VideoTileUiItem(tile = tile, isSpeaking = isSpeaking, isMuted = isMuted)
+        }
+        videoAdapter.submitList(tileItems)
 
         binding.btnMute.text = getString(
             if (state.isMuted) R.string.chime_ui_unmute else R.string.chime_ui_mute
