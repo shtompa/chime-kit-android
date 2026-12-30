@@ -54,7 +54,7 @@ jobs:
             case "$base" in
               .env.example|.env.template)
                 ;;
-              .env|.env.*|*.jks|*.keystore|*.p12|*.pepk|*.pem|*.key|google-services.json|secrets.properties|local.properties)
+              .env|.env.*|*.jks|*.keystore|*.p12|*.pepk|*.pem|*.key|google-services.json|secrets.properties|keystore.properties|signing.properties|local.properties)
                 bad_files+=("$file")
                 ;;
             esac
@@ -63,5 +63,33 @@ jobs:
           if [[ ${#bad_files[@]} -gt 0 ]]; then
             echo "::error::Sensitive or local-only files detected in PR diff:"
             printf '  - %s\n' "${bad_files[@]}"
+            exit 1
+          fi
+
+      - name: Block AI/agent docs and internal tool files in PR diff
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          bad_ai_files=()
+          while IFS= read -r file; do
+            [[ -z "$file" ]] && continue
+            base="$(basename "$file")"
+            case "$file" in
+              .agent/*|*/.agent/*|.agents/*|*/.agents/*|.claude/*|*/.claude/*|.cursor/*|*/.cursor/*|.gemini/*|*/.gemini/*|.windsurf/*|*/.windsurf/*|.superpowers/*|*/.superpowers/*|.planning/*|*/.planning/*|.continue/*|*/.continue/*|.github/copilot-instructions.md)
+                bad_ai_files+=("$file")
+                continue
+                ;;
+            esac
+            case "$base" in
+              AGENTS.md|CLAUDE.md|CLAUDE.local.md|GEMINI.md|.cursorrules|.windsurfrules|.mcp.json|.aider*)
+                bad_ai_files+=("$file")
+                ;;
+            esac
+          done < <(git diff --name-only --diff-filter=AMR "origin/${BASE_REF}...HEAD")
+
+          if [[ ${#bad_ai_files[@]} -gt 0 ]]; then
+            echo "::error::AI/agent or internal tool files detected in PR diff:"
+            printf '  - %s\n' "${bad_ai_files[@]}"
             exit 1
           fi

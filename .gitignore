@@ -26,6 +26,8 @@ local.properties
 captures/
 .externalNativeBuild/
 .cxx/
+.kotlin/
+.vscode/
 
 # Signing keys & secrets (never commit credentials)
 *.jks
@@ -37,8 +39,31 @@ captures/
 .env
 .env.*
 !.env.example
+!.env.template
 google-services.json
 secrets.properties
+keystore.properties
+signing.properties
+
+# AI / agent docs, instructions & tool state (never commit)
+AGENTS.md
+CLAUDE.md
+CLAUDE.local.md
+GEMINI.md
+.agent/
+.agents/
+.claude/
+.cursor/
+.cursorrules
+.gemini/
+.windsurf/
+.windsurfrules
+.superpowers/
+.planning/
+.mcp.json
+.github/copilot-instructions.md
+.aider*
+.continue/
 
 # Logs & crash reports
 *.log
