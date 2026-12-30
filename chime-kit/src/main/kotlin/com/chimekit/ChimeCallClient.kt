@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import com.chimekit.callback.ChimeCallListener
 import com.chimekit.internal.ChimeCallListenerBridge
 import com.chimekit.internal.ChimeCallStateHolder
+import com.chimekit.internal.PendingServiceActionQueue
 import com.chimekit.model.ChimeAudioDevice
 import com.chimekit.model.ChimeCallConfig
 import com.chimekit.model.ChimeCallError
@@ -58,11 +59,14 @@ class ChimeCallClient private constructor(context: Context) {
 
     private var serviceRef: WeakReference<ChimeCallService>? = null
     private var isBound = false
+    private val pendingActions = PendingServiceActionQueue<(ChimeCallService) -> Unit>()
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             val localBinder = service as? ChimeCallService.LocalBinder ?: return
-            serviceRef = WeakReference(localBinder.getService())
+            val boundService = localBinder.getService()
+            serviceRef = WeakReference(boundService)
+            pendingActions.drain().forEach { action -> action(boundService) }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -243,6 +247,7 @@ class ChimeCallClient private constructor(context: Context) {
 
     /** Ends the active call cleanly and stops the foreground service. */
     fun endCall(reason: ChimeEndReason = ChimeEndReason.LOCAL_HANGUP) {
+        pendingActions.clear()
         val service = serviceRef?.get()
         if (service != null) {
             service.endCall(reason)
@@ -250,7 +255,15 @@ class ChimeCallClient private constructor(context: Context) {
             val stopIntent = Intent(appContext, ChimeCallService::class.java).apply {
                 action = ChimeCallService.ACTION_END_CALL
             }
-            appContext.startService(stopIntent)
+            val sent = runCatching { appContext.startService(stopIntent) }.isSuccess
+            if (!sent && isCallActive) {
+                pendingActions.enqueue {
+                    it.endCall(reason)
+                    unbindServiceIfNeeded()
+                }
+                bindServiceIfNeeded()
+                return
+            }
         }
         unbindServiceIfNeeded()
     }
@@ -260,6 +273,7 @@ class ChimeCallClient private constructor(context: Context) {
         if (service != null) {
             action(service)
         } else if (isCallActive) {
+            pendingActions.enqueue(action)
             bindServiceIfNeeded()
         }
     }
