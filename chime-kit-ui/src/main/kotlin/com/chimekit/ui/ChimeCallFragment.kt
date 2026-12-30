@@ -5,6 +5,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.core.os.bundleOf
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -92,9 +93,7 @@ class ChimeCallFragment : Fragment() {
             state.participants.size.coerceAtLeast(1)
         )
 
-        val mins = state.callDurationSeconds / 60
-        val secs = state.callDurationSeconds % 60
-        binding.txtDuration.text = String.format("%02d:%02d", mins, secs)
+        binding.txtDuration.text = ChimeCallDurationFormatter.format(state.callDurationSeconds)
 
         binding.txtNetworkBanner.visibility = when (state.networkQuality) {
             ChimeNetworkQuality.POOR, ChimeNetworkQuality.LOST -> View.VISIBLE
@@ -114,7 +113,12 @@ class ChimeCallFragment : Fragment() {
 
     private fun handleEvent(event: ChimeCallEvent) {
         when (event) {
-            is ChimeCallEvent.CallEnded -> activity?.finish()
+            is ChimeCallEvent.CallEnded -> {
+                parentFragmentManager.setFragmentResult(
+                    REQUEST_KEY_CALL_ENDED,
+                    bundleOf(RESULT_KEY_REASON to event.reason.name)
+                )
+            }
             is ChimeCallEvent.Error -> {
                 Toast.makeText(requireContext(), event.error.message, Toast.LENGTH_SHORT).show()
             }
@@ -123,7 +127,15 @@ class ChimeCallFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        binding.recyclerVideoTiles.adapter = null
         _binding = null
         super.onDestroyView()
+    }
+
+    companion object {
+        /** Fragment Result key emitted when the active call ends so hosts decide how to navigate. */
+        const val REQUEST_KEY_CALL_ENDED = "com.chimekit.ui.request.CALL_ENDED"
+        /** String extra carrying [com.chimekit.model.ChimeEndReason.name] inside [REQUEST_KEY_CALL_ENDED]. */
+        const val RESULT_KEY_REASON = "com.chimekit.ui.result.END_REASON"
     }
 }

@@ -69,6 +69,11 @@ class ChimeCallActivity : AppCompatActivity() {
             }
         })
 
+        supportFragmentManager.setFragmentResultListener(
+            ChimeCallFragment.REQUEST_KEY_CALL_ENDED,
+            this
+        ) { _, _ -> finish() }
+
         if (savedInstanceState == null) {
             supportFragmentManager.beginTransaction()
                 .replace(R.id.chimeCallContainer, ChimeCallFragment())
