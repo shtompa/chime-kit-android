@@ -1,6 +1,7 @@
 package com.chimekit.ml
 
 import android.content.Context
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoSource
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.backgroundfilter.backgroundblur.BackgroundBlurConfiguration
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.backgroundfilter.backgroundblur.BackgroundBlurVideoFrameProcessor
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.backgroundfilter.backgroundreplacement.BackgroundReplacementConfiguration
@@ -13,12 +14,13 @@ import com.amazonaws.services.chime.sdk.meetings.utils.logger.LogLevel
 /**
  * Lifecycle-safe wrapper around Amazon Chime SDK's ML background blur and replacement processors.
  *
- * Keeps `amazon-chime-sdk-machine-learning` usage isolated in the optional `:chime-kit-ml` module.
+ * Host apps should prefer [ChimeBackgroundFilters] with `ChimeCallClient.setBackgroundFilter(...)`
+ * so no AWS SDK `VideoCaptureSource` types are required.
  */
 class ChimeBackgroundFilterController(context: Context) {
 
     private val appContext = context.applicationContext
-    private val logger = ConsoleLogger(LogLevel.INFO)
+    private val logger = ConsoleLogger(LogLevel.WARN)
     private val eglCoreFactory = DefaultEglCoreFactory()
 
     private var blurProcessor: BackgroundBlurVideoFrameProcessor? = null
@@ -30,14 +32,16 @@ class ChimeBackgroundFilterController(context: Context) {
         get() = activeFilter
 
     /**
-     * Attaches the requested [filter] to [source] and detaches any previous filter cleanly.
+     * Attaches the requested [filter] to [source], detaches any previous filter cleanly,
+     * and returns the processed [VideoSource] to pass to `startLocalVideo(...)` (or `null`
+     * when [filter] is [ChimeBackgroundFilter.None]).
      */
-    fun apply(filter: ChimeBackgroundFilter, source: VideoCaptureSource) {
+    fun apply(filter: ChimeBackgroundFilter, source: VideoCaptureSource): VideoSource? {
         detachCurrentProcessor(source)
         activeFilter = filter
 
-        when (filter) {
-            is ChimeBackgroundFilter.None -> Unit
+        return when (filter) {
+            is ChimeBackgroundFilter.None -> null
 
             is ChimeBackgroundFilter.Blur -> {
                 val radius = ChimeBackgroundFilter.clampBlurRadius(filter.radius)
@@ -49,6 +53,7 @@ class ChimeBackgroundFilterController(context: Context) {
                 )
                 blurProcessor = processor
                 source.addVideoSink(processor)
+                processor
             }
 
             is ChimeBackgroundFilter.Replacement -> {
@@ -60,6 +65,7 @@ class ChimeBackgroundFilterController(context: Context) {
                 )
                 replacementProcessor = processor
                 source.addVideoSink(processor)
+                processor
             }
         }
     }
