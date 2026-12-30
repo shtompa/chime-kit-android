@@ -26,10 +26,15 @@ internal class ChimeCallListenerBridge(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     @Volatile
     private var lastState: ChimeCallState = stateFlow.value
+    private var initialEmissionSeen = false
 
     init {
         scope.launch {
             stateFlow.collect { state ->
+                if (!initialEmissionSeen) {
+                    initialEmissionSeen = true
+                    if (state == lastState) return@collect
+                }
                 val previous = lastState
                 lastState = state
                 for (listener in listeners) {
