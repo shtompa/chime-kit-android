@@ -89,4 +89,38 @@ internal object ChimeCallNotificationFactory {
         config.contentIntent?.let { builder.setContentIntent(it) }
         return builder.build()
     }
+
+    fun buildScreenShareNotification(
+        context: Context,
+        contentIntent: PendingIntent? = null
+    ): Notification {
+        ensureChannel(context)
+
+        val stopIntent = Intent(context, ChimeScreenShareService::class.java).apply {
+            action = ChimeScreenShareService.ACTION_STOP
+        }
+        val stopPendingIntent = PendingIntent.getService(
+            context,
+            103,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_chime_call)
+            .setContentTitle(context.getString(R.string.chime_kit_screen_share_title))
+            .setContentText(context.getString(R.string.chime_kit_screen_share_subtitle))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .addAction(
+                R.drawable.ic_chime_call_end,
+                context.getString(R.string.chime_kit_action_stop_share),
+                stopPendingIntent
+            )
+
+        contentIntent?.let { builder.setContentIntent(it) }
+        return builder.build()
+    }
 }

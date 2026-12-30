@@ -9,6 +9,11 @@ import androidx.core.content.ContextCompat
 import com.chimekit.callback.ChimeCallListener
 import com.chimekit.internal.ChimeCallListenerBridge
 import com.chimekit.internal.ChimeCallStateHolder
+import com.chimekit.internal.ChimeCredentialsValidator
+import com.chimekit.internal.PendingServiceActionQueue
+import com.chimekit.logging.ChimeLogLevel
+import com.chimekit.logging.ChimeLogger
+import com.chimekit.logging.ChimeLoggerHolder
 import com.chimekit.model.ChimeAudioDevice
 import com.chimekit.model.ChimeCallConfig
 import com.chimekit.model.ChimeCallError
@@ -22,10 +27,13 @@ import com.chimekit.model.ChimeMeetingCredentials
 import com.chimekit.model.ChimeTranscriptEvent
 import com.chimekit.permission.ChimePermissionHelper
 import com.chimekit.service.ChimeCallService
-import com.chimekit.service.ChimeScreenShareService
 import com.chimekit.view.ChimeVideoView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 
 /**
@@ -51,6 +59,7 @@ import java.lang.ref.WeakReference
 class ChimeCallClient private constructor(context: Context) {
 
     private val appContext = context.applicationContext
+    private val clientScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val listenerBridge = ChimeCallListenerBridge(
         stateFlow = ChimeCallStateHolder.state,
         eventFlow = ChimeCallStateHolder.events
@@ -58,16 +67,33 @@ class ChimeCallClient private constructor(context: Context) {
 
     private var serviceRef: WeakReference<ChimeCallService>? = null
     private var isBound = false
+    private val pendingActions = PendingServiceActionQueue<(ChimeCallService) -> Unit>()
+
+    init {
+        clientScope.launch {
+            ChimeCallStateHolder.events.collect { event ->
+                if (event is ChimeCallEvent.CallEnded) {
+                    pendingActions.clear()
+                    unbindServiceIfNeeded()
+                }
+            }
+        }
+    }
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             val localBinder = service as? ChimeCallService.LocalBinder ?: return
-            serviceRef = WeakReference(localBinder.getService())
+            val boundService = localBinder.getService()
+            serviceRef = WeakReference(boundService)
+            pendingActions.drain().forEach { action -> action(boundService) }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             serviceRef = null
             isBound = false
+            if (!isCallActive) {
+                pendingActions.clear()
+            }
         }
     }
 
@@ -106,6 +132,12 @@ class ChimeCallClient private constructor(context: Context) {
         listenerBridge.removeListener(listener)
     }
 
+    /** Configures optional log forwarding and minimum log level for Chime SDK diagnostics. */
+    fun setLogger(logger: ChimeLogger?, minLevel: ChimeLogLevel = ChimeLogLevel.WARN) {
+        ChimeLoggerHolder.logger = logger
+        ChimeLoggerHolder.minLevel = minLevel
+    }
+
     /**
      * Validates required permissions, starts [ChimeCallService] as a foreground service,
      * and joins the Chime meeting.
@@ -120,6 +152,19 @@ class ChimeCallClient private constructor(context: Context) {
         credentials: ChimeMeetingCredentials,
         config: ChimeCallConfig = ChimeCallConfig()
     ): Boolean {
+        val invalidFields = ChimeCredentialsValidator.validate(credentials)
+        if (invalidFields.isNotEmpty()) {
+            ChimeCallStateHolder.emitEvent(
+                ChimeCallEvent.Error(
+                    ChimeCallError(
+                        code = ChimeCallErrorCode.INVALID_CREDENTIALS,
+                        message = "Invalid meeting credentials (blank): ${invalidFields.joinToString()}"
+                    )
+                )
+            )
+            return false
+        }
+
         val missing = ChimePermissionHelper.missingRequiredPermissions(
             context = appContext,
             includeVideo = config.enableVideo
@@ -231,18 +276,17 @@ class ChimeCallClient private constructor(context: Context) {
         maxBitRateKbps: Int = 1500
     ) {
         if (!isCallActive) return
-        ChimeScreenShareService.start(appContext)
         withService { it.startScreenShare(permissionResultCode, permissionResultData, maxBitRateKbps) }
     }
 
     /** Stops active screen sharing and releases the `mediaProjection` foreground service. */
     fun stopScreenShare() {
-        ChimeScreenShareService.stop(appContext)
         withService { it.stopScreenShare() }
     }
 
     /** Ends the active call cleanly and stops the foreground service. */
     fun endCall(reason: ChimeEndReason = ChimeEndReason.LOCAL_HANGUP) {
+        pendingActions.clear()
         val service = serviceRef?.get()
         if (service != null) {
             service.endCall(reason)
@@ -250,7 +294,15 @@ class ChimeCallClient private constructor(context: Context) {
             val stopIntent = Intent(appContext, ChimeCallService::class.java).apply {
                 action = ChimeCallService.ACTION_END_CALL
             }
-            appContext.startService(stopIntent)
+            val sent = runCatching { appContext.startService(stopIntent) }.isSuccess
+            if (!sent && isCallActive) {
+                pendingActions.enqueue {
+                    it.endCall(reason)
+                    unbindServiceIfNeeded()
+                }
+                bindServiceIfNeeded()
+                return
+            }
         }
         unbindServiceIfNeeded()
     }
@@ -260,6 +312,7 @@ class ChimeCallClient private constructor(context: Context) {
         if (service != null) {
             action(service)
         } else if (isCallActive) {
+            pendingActions.enqueue(action)
             bindServiceIfNeeded()
         }
     }

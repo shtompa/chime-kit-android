@@ -5,4 +5,7 @@
     <string name="chime_kit_action_mute">Mute</string>
     <string name="chime_kit_action_unmute">Unmute</string>
     <string name="chime_kit_action_end_call">End Call</string>
+    <string name="chime_kit_screen_share_title">Sharing screen</string>
+    <string name="chime_kit_screen_share_subtitle">Tap to return to the call</string>
+    <string name="chime_kit_action_stop_share">Stop Sharing</string>
 </resources>

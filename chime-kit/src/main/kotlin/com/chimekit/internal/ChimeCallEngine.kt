@@ -39,6 +39,9 @@ import com.amazonaws.services.chime.sdk.meetings.session.MeetingSessionStatus
 import com.amazonaws.services.chime.sdk.meetings.session.MeetingSessionStatusCode
 import com.amazonaws.services.chime.sdk.meetings.utils.logger.ConsoleLogger
 import com.amazonaws.services.chime.sdk.meetings.utils.logger.LogLevel
+import com.amazonaws.services.chime.sdk.meetings.utils.logger.Logger
+import com.chimekit.logging.ChimeLogLevel
+import com.chimekit.logging.ChimeLoggerHolder
 import com.chimekit.model.ChimeAudioDevice
 import com.chimekit.model.ChimeAudioDeviceType
 import com.chimekit.model.ChimeCallConfig
@@ -85,7 +88,7 @@ internal class ChimeCallEngine(
     private val onCallEnded: (ChimeEndReason) -> Unit
 ) {
     private val appContext = context.applicationContext
-    private val logger = ConsoleLogger(LogLevel.INFO)
+    private val logger: Logger = ChimeSdkLoggerAdapter()
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val isStarted = AtomicBoolean(false)
@@ -172,12 +175,11 @@ internal class ChimeCallEngine(
         }
 
         override fun onAudioSessionStopped(sessionStatus: MeetingSessionStatus) {
-            val reason = when (sessionStatus.statusCode) {
-                MeetingSessionStatusCode.OK -> ChimeEndReason.LOCAL_HANGUP
-                MeetingSessionStatusCode.AudioCallEnded -> ChimeEndReason.MEETING_ENDED
-                MeetingSessionStatusCode.AudioJoinedFromAnotherDevice -> ChimeEndReason.REMOTE_REMOVED
-                else -> ChimeEndReason.UNKNOWN
+            val codeName = sessionStatus.statusCode?.name
+            ChimeSessionStatusMapper.toError(codeName)?.let {
+                ChimeCallStateHolder.emitEvent(ChimeCallEvent.Error(it))
             }
+            val reason = ChimeSessionStatusMapper.toEndReason(codeName)
             stop(reason)
         }
 
@@ -261,9 +263,13 @@ internal class ChimeCallEngine(
                 var next = state
                 attendeeInfo.forEach { info ->
                     val isLocal = info.attendeeId == localAttendeeId
+                    val existing = next.participants.firstOrNull { it.attendeeId == info.attendeeId }
                     next = ChimeCallStateReducer.upsertParticipant(
                         next,
-                        ChimeParticipant(
+                        existing?.copy(
+                            externalUserId = info.externalUserId.ifBlank { existing.externalUserId },
+                            isLocal = isLocal
+                        ) ?: ChimeParticipant(
                             attendeeId = info.attendeeId,
                             externalUserId = info.externalUserId,
                             isLocal = isLocal
@@ -307,7 +313,9 @@ internal class ChimeCallEngine(
                 attendeeId = tileState.attendeeId,
                 isLocal = tileState.isLocalTile,
                 isContent = tileState.isContent,
-                isPaused = tileState.pauseState.ordinal != 0
+                isPaused = tileState.pauseState.ordinal != 0,
+                width = tileState.videoStreamContentWidth,
+                height = tileState.videoStreamContentHeight
             )
             ChimeCallStateHolder.updateState { ChimeCallStateReducer.upsertVideoTile(it, tile) }
         }
@@ -325,7 +333,9 @@ internal class ChimeCallEngine(
                 attendeeId = tileState.attendeeId,
                 isLocal = tileState.isLocalTile,
                 isContent = tileState.isContent,
-                isPaused = true
+                isPaused = true,
+                width = tileState.videoStreamContentWidth,
+                height = tileState.videoStreamContentHeight
             )
             ChimeCallStateHolder.updateState { ChimeCallStateReducer.upsertVideoTile(it, tile) }
         }
@@ -336,12 +346,24 @@ internal class ChimeCallEngine(
                 attendeeId = tileState.attendeeId,
                 isLocal = tileState.isLocalTile,
                 isContent = tileState.isContent,
-                isPaused = false
+                isPaused = false,
+                width = tileState.videoStreamContentWidth,
+                height = tileState.videoStreamContentHeight
             )
             ChimeCallStateHolder.updateState { ChimeCallStateReducer.upsertVideoTile(it, tile) }
         }
 
-        override fun onVideoTileSizeChanged(tileState: VideoTileState) = Unit
+        override fun onVideoTileSizeChanged(tileState: VideoTileState) {
+            ChimeCallStateHolder.updateState { state ->
+                val existing = state.videoTiles.firstOrNull { it.tileId == tileState.tileId }
+                    ?: return@updateState state
+                val updated = existing.copy(
+                    width = tileState.videoStreamContentWidth,
+                    height = tileState.videoStreamContentHeight
+                )
+                ChimeCallStateReducer.upsertVideoTile(state, updated)
+            }
+        }
     }
 
     private val activeSpeakerObserver = object : ActiveSpeakerObserver {
@@ -471,12 +493,17 @@ internal class ChimeCallEngine(
             networkMonitor = NetworkMonitor(
                 context = appContext,
                 onAvailable = {
+                    var recovered = false
                     ChimeCallStateHolder.updateState {
-                        if (it.networkQuality == ChimeNetworkQuality.LOST) {
+                        recovered = it.networkQuality == ChimeNetworkQuality.LOST
+                        if (recovered) {
                             it.copy(networkQuality = ChimeNetworkQuality.GOOD)
                         } else {
                             it
                         }
+                    }
+                    if (recovered) {
+                        ChimeCallStateHolder.emitEvent(ChimeCallEvent.ConnectionRestored)
                     }
                 },
                 onLost = {
@@ -766,5 +793,72 @@ internal class ChimeCallEngine(
             CreateMeetingResponse(meeting),
             CreateAttendeeResponse(attendee)
         )
+    }
+
+    private class ChimeSdkLoggerAdapter : Logger {
+        private val fallback = ConsoleLogger(mapToSdkLevel(ChimeLoggerHolder.minLevel))
+
+        override fun verbose(tag: String, msg: String) = dispatch(ChimeLogLevel.VERBOSE, tag, msg) {
+            fallback.verbose(tag, msg)
+        }
+
+        override fun debug(tag: String, msg: String) = dispatch(ChimeLogLevel.DEBUG, tag, msg) {
+            fallback.debug(tag, msg)
+        }
+
+        override fun info(tag: String, msg: String) = dispatch(ChimeLogLevel.INFO, tag, msg) {
+            fallback.info(tag, msg)
+        }
+
+        override fun warn(tag: String, msg: String) = dispatch(ChimeLogLevel.WARN, tag, msg) {
+            fallback.warn(tag, msg)
+        }
+
+        override fun error(tag: String, msg: String) = dispatch(ChimeLogLevel.ERROR, tag, msg) {
+            fallback.error(tag, msg)
+        }
+
+        override fun setLogLevel(level: LogLevel) {
+            fallback.setLogLevel(level)
+            ChimeLoggerHolder.minLevel = when (level) {
+                LogLevel.VERBOSE -> ChimeLogLevel.VERBOSE
+                LogLevel.DEBUG -> ChimeLogLevel.DEBUG
+                LogLevel.INFO -> ChimeLogLevel.INFO
+                LogLevel.WARN -> ChimeLogLevel.WARN
+                LogLevel.ERROR -> ChimeLogLevel.ERROR
+                LogLevel.OFF -> ChimeLogLevel.OFF
+            }
+        }
+
+        override fun getLogLevel(): LogLevel = mapToSdkLevel(ChimeLoggerHolder.minLevel)
+
+        private inline fun dispatch(
+            level: ChimeLogLevel,
+            tag: String,
+            msg: String,
+            fallbackCall: () -> Unit
+        ) {
+            val min = ChimeLoggerHolder.minLevel
+            if (min == ChimeLogLevel.OFF || level.ordinal < min.ordinal) return
+            val hostLogger = ChimeLoggerHolder.logger
+            if (hostLogger != null) {
+                hostLogger.log(level, tag, msg)
+            } else {
+                val targetLevel = mapToSdkLevel(min)
+                if (fallback.getLogLevel() != targetLevel) {
+                    fallback.setLogLevel(targetLevel)
+                }
+                fallbackCall()
+            }
+        }
+
+        private fun mapToSdkLevel(level: ChimeLogLevel): LogLevel = when (level) {
+            ChimeLogLevel.VERBOSE -> LogLevel.VERBOSE
+            ChimeLogLevel.DEBUG -> LogLevel.DEBUG
+            ChimeLogLevel.INFO -> LogLevel.INFO
+            ChimeLogLevel.WARN -> LogLevel.WARN
+            ChimeLogLevel.ERROR -> LogLevel.ERROR
+            ChimeLogLevel.OFF -> LogLevel.OFF
+        }
     }
 }
