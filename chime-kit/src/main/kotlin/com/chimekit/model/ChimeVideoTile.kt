@@ -12,6 +12,8 @@ package com.chimekit.model
  * @property isLocal Whether this tile renders the local camera stream.
  * @property isContent Whether this tile represents a content/screen-share stream.
  * @property isPaused Whether the video stream is currently paused.
+ * @property width Intrinsic video stream width in pixels (`0` if not yet known).
+ * @property height Intrinsic video stream height in pixels (`0` if not yet known).
  */
 data class ChimeVideoTile(
     val tileId: Int,
@@ -19,5 +21,7 @@ data class ChimeVideoTile(
     val externalUserId: String = "",
     val isLocal: Boolean = false,
     val isContent: Boolean = false,
-    val isPaused: Boolean = false
+    val isPaused: Boolean = false,
+    val width: Int = 0,
+    val height: Int = 0
 )

@@ -260,9 +260,13 @@ internal class ChimeCallEngine(
                 var next = state
                 attendeeInfo.forEach { info ->
                     val isLocal = info.attendeeId == localAttendeeId
+                    val existing = next.participants.firstOrNull { it.attendeeId == info.attendeeId }
                     next = ChimeCallStateReducer.upsertParticipant(
                         next,
-                        ChimeParticipant(
+                        existing?.copy(
+                            externalUserId = info.externalUserId.ifBlank { existing.externalUserId },
+                            isLocal = isLocal
+                        ) ?: ChimeParticipant(
                             attendeeId = info.attendeeId,
                             externalUserId = info.externalUserId,
                             isLocal = isLocal
@@ -306,7 +310,9 @@ internal class ChimeCallEngine(
                 attendeeId = tileState.attendeeId,
                 isLocal = tileState.isLocalTile,
                 isContent = tileState.isContent,
-                isPaused = tileState.pauseState.ordinal != 0
+                isPaused = tileState.pauseState.ordinal != 0,
+                width = tileState.videoStreamContentWidth,
+                height = tileState.videoStreamContentHeight
             )
             ChimeCallStateHolder.updateState { ChimeCallStateReducer.upsertVideoTile(it, tile) }
         }
@@ -324,7 +330,9 @@ internal class ChimeCallEngine(
                 attendeeId = tileState.attendeeId,
                 isLocal = tileState.isLocalTile,
                 isContent = tileState.isContent,
-                isPaused = true
+                isPaused = true,
+                width = tileState.videoStreamContentWidth,
+                height = tileState.videoStreamContentHeight
             )
             ChimeCallStateHolder.updateState { ChimeCallStateReducer.upsertVideoTile(it, tile) }
         }
@@ -335,12 +343,22 @@ internal class ChimeCallEngine(
                 attendeeId = tileState.attendeeId,
                 isLocal = tileState.isLocalTile,
                 isContent = tileState.isContent,
-                isPaused = false
+                isPaused = false,
+                width = tileState.videoStreamContentWidth,
+                height = tileState.videoStreamContentHeight
             )
             ChimeCallStateHolder.updateState { ChimeCallStateReducer.upsertVideoTile(it, tile) }
         }
 
-        override fun onVideoTileSizeChanged(tileState: VideoTileState) = Unit
+        override fun onVideoTileSizeChanged(tileState: VideoTileState) {
+            val existing = ChimeCallStateHolder.state.value.videoTiles
+                .firstOrNull { it.tileId == tileState.tileId } ?: return
+            val updated = existing.copy(
+                width = tileState.videoStreamContentWidth,
+                height = tileState.videoStreamContentHeight
+            )
+            ChimeCallStateHolder.updateState { ChimeCallStateReducer.upsertVideoTile(it, updated) }
+        }
     }
 
     private val activeSpeakerObserver = object : ActiveSpeakerObserver {

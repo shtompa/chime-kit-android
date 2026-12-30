@@ -54,6 +54,7 @@ class ChimeCallService : Service() {
     private var screenShareStartJob: Job? = null
     private var activeConfig: ChimeCallConfig = ChimeCallConfig()
     private var isForegroundStarted = false
+    private var activeForegroundTypes = 0
 
     override fun onBind(intent: Intent?): IBinder = binder
 
@@ -122,6 +123,26 @@ class ChimeCallService : Service() {
     }
 
     internal fun setCameraEnabled(enabled: Boolean) {
+        if (enabled && !isPermissionGranted(Manifest.permission.CAMERA)) {
+            ChimeCallStateHolder.emitEvent(
+                ChimeCallEvent.PermissionMissing(listOf(Manifest.permission.CAMERA))
+            )
+            ChimeCallStateHolder.emitEvent(
+                ChimeCallEvent.Error(
+                    ChimeCallError(
+                        code = ChimeCallErrorCode.PERMISSION_MISSING,
+                        message = "CAMERA permission is required to enable video."
+                    )
+                )
+            )
+            return
+        }
+        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            (activeForegroundTypes and ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA) == 0
+        ) {
+            activeConfig = activeConfig.copy(enableVideo = true)
+            runCatching { promoteToForeground(activeConfig) }
+        }
         engine?.setCameraEnabled(enabled)
     }
 
@@ -217,7 +238,11 @@ class ChimeCallService : Service() {
         // Stop any previous session safely before starting the new one.
         engine?.stop(ChimeEndReason.LOCAL_HANGUP)
 
-        val newEngine = ChimeCallEngine(applicationContext) {
+        lateinit var newEngine: ChimeCallEngine
+        newEngine = ChimeCallEngine(applicationContext) {
+            if (engine === newEngine) {
+                engine = null
+            }
             stopForegroundSafely()
             stopSelf()
         }
@@ -248,8 +273,10 @@ class ChimeCallService : Service() {
             } else {
                 startForeground(ChimeCallNotificationFactory.NOTIFICATION_ID, notification)
             }
+            activeForegroundTypes = serviceType
         } else {
             startForeground(ChimeCallNotificationFactory.NOTIFICATION_ID, notification)
+            activeForegroundTypes = 0
         }
         isForegroundStarted = true
     }
@@ -269,6 +296,7 @@ class ChimeCallService : Service() {
     }
 
     private fun stopForegroundSafely() {
+        activeForegroundTypes = 0
         if (!isForegroundStarted) return
         isForegroundStarted = false
         stopForeground(STOP_FOREGROUND_REMOVE)

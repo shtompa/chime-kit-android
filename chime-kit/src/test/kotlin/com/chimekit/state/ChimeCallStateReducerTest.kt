@@ -112,4 +112,19 @@ class ChimeCallStateReducerTest {
 
         assertEquals(listOf(5, 10, 20), state.videoTiles.map { it.tileId })
     }
+
+    @Test
+    fun upsertVideoTile_updatesDimensionsWithoutDuplicatingTile() {
+        val initial = ChimeCallStateReducer.upsertVideoTile(
+            ChimeCallState(),
+            ChimeVideoTile(tileId = 9, attendeeId = "r-1", width = 640, height = 360)
+        )
+        val resized = ChimeCallStateReducer.upsertVideoTile(
+            initial,
+            initial.videoTiles.first().copy(width = 1280, height = 720)
+        )
+        assertEquals(1, resized.videoTiles.size)
+        assertEquals(1280, resized.videoTiles.first().width)
+        assertEquals(720, resized.videoTiles.first().height)
+    }
 }
