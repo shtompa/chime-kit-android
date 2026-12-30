@@ -95,31 +95,31 @@ class ChimeCallFragment : Fragment() {
 
     private fun applyEdgeToEdgeInsets() {
         val header = binding.headerBar
-        val headerStart = header.paddingStart
+        val headerLeft = header.paddingLeft
         val headerTop = header.paddingTop
-        val headerEnd = header.paddingEnd
+        val headerRight = header.paddingRight
         val headerBottom = header.paddingBottom
 
         val controls = binding.controlBar
-        val controlsStart = controls.paddingStart
+        val controlsLeft = controls.paddingLeft
         val controlsTop = controls.paddingTop
-        val controlsEnd = controls.paddingEnd
+        val controlsRight = controls.paddingRight
         val controlsBottom = controls.paddingBottom
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
             val insets = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            header.setPaddingRelative(
-                headerStart + insets.left,
+            header.setPadding(
+                headerLeft + insets.left,
                 headerTop + insets.top,
-                headerEnd + insets.right,
+                headerRight + insets.right,
                 headerBottom
             )
-            controls.setPaddingRelative(
-                controlsStart + insets.left,
+            controls.setPadding(
+                controlsLeft + insets.left,
                 controlsTop,
-                controlsEnd + insets.right,
+                controlsRight + insets.right,
                 controlsBottom + insets.bottom
             )
             windowInsets

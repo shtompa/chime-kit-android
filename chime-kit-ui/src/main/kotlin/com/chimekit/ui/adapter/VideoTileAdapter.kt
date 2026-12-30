@@ -29,6 +29,8 @@ internal class VideoTileAdapter(
     private val onUnbindTile: (tileId: Int) -> Unit
 ) : ListAdapter<VideoTileUiItem, VideoTileAdapter.VideoTileViewHolder>(DiffCallback) {
 
+    private val boundHolders = mutableSetOf<VideoTileViewHolder>()
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VideoTileViewHolder {
         val binding = ItemChimeVideoTileBinding.inflate(
             LayoutInflater.from(parent.context),
@@ -39,12 +41,20 @@ internal class VideoTileAdapter(
     }
 
     override fun onBindViewHolder(holder: VideoTileViewHolder, position: Int) {
+        boundHolders.add(holder)
         holder.bind(getItem(position))
     }
 
     override fun onViewRecycled(holder: VideoTileViewHolder) {
+        boundHolders.remove(holder)
         holder.unbind()
         super.onViewRecycled(holder)
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        boundHolders.forEach { it.unbind() }
+        boundHolders.clear()
+        super.onDetachedFromRecyclerView(recyclerView)
     }
 
     inner class VideoTileViewHolder(
