@@ -22,6 +22,7 @@ import com.chimekit.model.ChimeCallEvent
 import com.chimekit.model.ChimeCallPhase
 import com.chimekit.model.ChimeEndReason
 import com.chimekit.model.ChimeMeetingCredentials
+import com.chimekit.video.ChimeVideoFilterProvider
 import com.chimekit.view.ChimeVideoView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -171,6 +172,10 @@ class ChimeCallService : Service() {
 
     internal fun setVoiceFocusEnabled(enabled: Boolean) {
         engine?.setVoiceFocusEnabled(enabled)
+    }
+
+    internal fun setBackgroundFilter(provider: ChimeVideoFilterProvider?) {
+        engine?.setBackgroundFilter(provider)
     }
 
     internal fun selectAudioDevice(device: ChimeAudioDevice) {
