@@ -11,8 +11,8 @@ android {
         applicationId = "com.chimekit.sample"
         minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.2.2"
+        versionCode = providers.gradleProperty("chimeKitVersionCode").get().toInt()
+        versionName = providers.gradleProperty("chimeKitVersion").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
