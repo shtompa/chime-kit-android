@@ -32,6 +32,7 @@ class ChimeCallFragment : Fragment() {
 
     private lateinit var client: ChimeCallClient
     private lateinit var videoAdapter: VideoTileAdapter
+    private var isCompactMode = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -109,6 +110,22 @@ class ChimeCallFragment : Fragment() {
         )
         binding.btnCamera.alpha = if (state.isCameraEnabled) 1f else 0.6f
         binding.btnVoiceFocus.alpha = if (state.isVoiceFocusEnabled) 1f else 0.6f
+    }
+
+    /** Toggles minimal chrome (used automatically during Picture-in-Picture mode). */
+    fun setCompactMode(compact: Boolean) {
+        isCompactMode = compact
+        applyCompactMode()
+    }
+
+    private fun applyCompactMode() {
+        val b = _binding ?: return
+        val chromeVisibility = if (isCompactMode) View.GONE else View.VISIBLE
+        b.headerBar.visibility = chromeVisibility
+        b.controlBar.visibility = chromeVisibility
+        if (isCompactMode) {
+            b.txtNetworkBanner.visibility = View.GONE
+        }
     }
 
     private fun handleEvent(event: ChimeCallEvent) {
