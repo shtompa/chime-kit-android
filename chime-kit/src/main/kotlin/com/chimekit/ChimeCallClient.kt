@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import com.chimekit.callback.ChimeCallListener
 import com.chimekit.internal.ChimeCallListenerBridge
 import com.chimekit.internal.ChimeCallStateHolder
+import com.chimekit.internal.ChimeCredentialsValidator
 import com.chimekit.internal.PendingServiceActionQueue
 import com.chimekit.model.ChimeAudioDevice
 import com.chimekit.model.ChimeCallConfig
@@ -123,6 +124,19 @@ class ChimeCallClient private constructor(context: Context) {
         credentials: ChimeMeetingCredentials,
         config: ChimeCallConfig = ChimeCallConfig()
     ): Boolean {
+        val invalidFields = ChimeCredentialsValidator.validate(credentials)
+        if (invalidFields.isNotEmpty()) {
+            ChimeCallStateHolder.emitEvent(
+                ChimeCallEvent.Error(
+                    ChimeCallError(
+                        code = ChimeCallErrorCode.INVALID_CREDENTIALS,
+                        message = "Invalid meeting credentials (blank): ${invalidFields.joinToString()}"
+                    )
+                )
+            )
+            return false
+        }
+
         val missing = ChimePermissionHelper.missingRequiredPermissions(
             context = appContext,
             includeVideo = config.enableVideo

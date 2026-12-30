@@ -172,12 +172,11 @@ internal class ChimeCallEngine(
         }
 
         override fun onAudioSessionStopped(sessionStatus: MeetingSessionStatus) {
-            val reason = when (sessionStatus.statusCode) {
-                MeetingSessionStatusCode.OK -> ChimeEndReason.LOCAL_HANGUP
-                MeetingSessionStatusCode.AudioCallEnded -> ChimeEndReason.MEETING_ENDED
-                MeetingSessionStatusCode.AudioJoinedFromAnotherDevice -> ChimeEndReason.REMOTE_REMOVED
-                else -> ChimeEndReason.UNKNOWN
+            val codeName = sessionStatus.statusCode?.name
+            ChimeSessionStatusMapper.toError(codeName)?.let {
+                ChimeCallStateHolder.emitEvent(ChimeCallEvent.Error(it))
             }
+            val reason = ChimeSessionStatusMapper.toEndReason(codeName)
             stop(reason)
         }
 
