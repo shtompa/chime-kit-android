@@ -8,6 +8,7 @@
 # Keep chime-kit public API surface, Parcelable models, custom views, and service entry point
 -keep public class com.chimekit.ChimeCallClient { public *; }
 -keep public class com.chimekit.callback.** { public *; }
+-keep public class com.chimekit.logging.** { public *; }
 -keep public class com.chimekit.model.** { *; }
 -keep public class com.chimekit.permission.** { public *; }
 -keep public class com.chimekit.state.** { public *; }

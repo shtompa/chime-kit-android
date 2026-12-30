@@ -11,6 +11,9 @@ import com.chimekit.internal.ChimeCallListenerBridge
 import com.chimekit.internal.ChimeCallStateHolder
 import com.chimekit.internal.ChimeCredentialsValidator
 import com.chimekit.internal.PendingServiceActionQueue
+import com.chimekit.logging.ChimeLogLevel
+import com.chimekit.logging.ChimeLogger
+import com.chimekit.logging.ChimeLoggerHolder
 import com.chimekit.model.ChimeAudioDevice
 import com.chimekit.model.ChimeCallConfig
 import com.chimekit.model.ChimeCallError
@@ -108,6 +111,12 @@ class ChimeCallClient private constructor(context: Context) {
     /** Unregisters a previously added [ChimeCallListener]. */
     fun removeListener(listener: ChimeCallListener) {
         listenerBridge.removeListener(listener)
+    }
+
+    /** Configures optional log forwarding and minimum log level for Chime SDK diagnostics. */
+    fun setLogger(logger: ChimeLogger?, minLevel: ChimeLogLevel = ChimeLogLevel.WARN) {
+        ChimeLoggerHolder.logger = logger
+        ChimeLoggerHolder.minLevel = minLevel
     }
 
     /**
