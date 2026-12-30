@@ -19,10 +19,12 @@ import java.util.concurrent.CopyOnWriteArraySet
 internal class ChimeCallListenerBridge(
     stateFlow: StateFlow<ChimeCallState>,
     eventFlow: SharedFlow<ChimeCallEvent>,
-    dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
+    dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    private val onListenerError: (Throwable) -> Unit = {}
 ) {
     private val listeners = CopyOnWriteArraySet<ChimeCallListener>()
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    @Volatile
     private var lastState: ChimeCallState = stateFlow.value
 
     init {
@@ -31,20 +33,22 @@ internal class ChimeCallListenerBridge(
                 val previous = lastState
                 lastState = state
                 for (listener in listeners) {
-                    listener.onStateChanged(state)
+                    notifySafely { listener.onStateChanged(state) }
                     if (state.phase != previous.phase) {
-                        listener.onPhaseChanged(state.phase)
+                        notifySafely { listener.onPhaseChanged(state.phase) }
                     }
                     if (state.participants != previous.participants) {
-                        listener.onParticipantsChanged(state.participants)
+                        notifySafely { listener.onParticipantsChanged(state.participants) }
                     }
                     if (state.videoTiles != previous.videoTiles) {
-                        listener.onVideoTilesChanged(state.videoTiles)
+                        notifySafely { listener.onVideoTilesChanged(state.videoTiles) }
                     }
                     if (state.audioDevices != previous.audioDevices ||
                         state.selectedAudioDevice != previous.selectedAudioDevice
                     ) {
-                        listener.onAudioDevicesChanged(state.audioDevices, state.selectedAudioDevice)
+                        notifySafely {
+                            listener.onAudioDevicesChanged(state.audioDevices, state.selectedAudioDevice)
+                        }
                     }
                 }
             }
@@ -53,9 +57,9 @@ internal class ChimeCallListenerBridge(
         scope.launch {
             eventFlow.collect { event ->
                 for (listener in listeners) {
-                    listener.onEvent(event)
+                    notifySafely { listener.onEvent(event) }
                     if (event is ChimeCallEvent.Error) {
-                        listener.onError(event.error)
+                        notifySafely { listener.onError(event.error) }
                     }
                 }
             }
@@ -64,10 +68,23 @@ internal class ChimeCallListenerBridge(
 
     fun addListener(listener: ChimeCallListener) {
         listeners.add(listener)
-        listener.onStateChanged(lastState)
+        val snapshot = lastState
+        scope.launch {
+            if (listener in listeners) {
+                notifySafely { listener.onStateChanged(snapshot) }
+            }
+        }
     }
 
     fun removeListener(listener: ChimeCallListener) {
         listeners.remove(listener)
+    }
+
+    private inline fun notifySafely(block: () -> Unit) {
+        try {
+            block()
+        } catch (t: Throwable) {
+            onListenerError(t)
+        }
     }
 }
