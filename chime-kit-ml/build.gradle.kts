@@ -45,9 +45,9 @@ dependencies {
 publishing {
     publications {
         register<MavenPublication>("release") {
-            groupId = "com.shtompa.chimekit"
+            groupId = providers.gradleProperty("chimeKitGroupId").get()
             artifactId = "ml"
-            version = "1.2.2"
+            version = providers.gradleProperty("chimeKitVersion").get()
 
             afterEvaluate {
                 from(components["release"])
