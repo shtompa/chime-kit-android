@@ -147,6 +147,12 @@ client.sendDataMessage("chat", "Hello from Android!")
 client.startScreenShare(result.resultCode, result.data!!, maxBitRateKbps = 1500)
 client.stopScreenShare()
 
+// Virtual backgrounds (requires :chime-kit-ml; zero AWS SDK imports required)
+val filters = ChimeBackgroundFilters(this)
+client.setBackgroundFilter(filters.blur(radius = 10f))
+client.setBackgroundFilter(filters.replacement(backgroundBitmap))
+client.setBackgroundFilter(filters.none())
+
 // Observe incoming messages via client.events:
 //   is ChimeCallEvent.DataMessageReceived -> handle(event.message.text())
 //   is ChimeCallEvent.ScreenShareStarted -> updateShareUi(true)

@@ -12,6 +12,7 @@
 -keep public class com.chimekit.model.** { *; }
 -keep public class com.chimekit.permission.** { public *; }
 -keep public class com.chimekit.state.** { public *; }
+-keep public class com.chimekit.video.** { public *; }
 -keep public class com.chimekit.view.ChimeVideoView { public *; }
 -keep public class com.chimekit.service.ChimeCallService { public *; }
 -keepclassmembers class * implements android.os.Parcelable {

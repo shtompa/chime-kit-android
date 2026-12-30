@@ -27,6 +27,8 @@ import com.chimekit.model.ChimeMeetingCredentials
 import com.chimekit.model.ChimeTranscriptEvent
 import com.chimekit.permission.ChimePermissionHelper
 import com.chimekit.service.ChimeCallService
+import com.chimekit.video.ChimeVideoFilterHolder
+import com.chimekit.video.ChimeVideoFilterProvider
 import com.chimekit.view.ChimeVideoView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -216,6 +218,17 @@ class ChimeCallClient private constructor(context: Context) {
     /** Enables or disables Amazon Voice Focus noise suppression. */
     fun setVoiceFocusEnabled(enabled: Boolean) {
         withService { it.setVoiceFocusEnabled(enabled) }
+    }
+
+    /**
+     * Applies, switches, or clears (`null`) a local video background filter provider
+     * (for example, from `:chime-kit-ml`'s `ChimeBackgroundFilters`).
+     *
+     * Can be called before or during an active call.
+     */
+    fun setBackgroundFilter(provider: ChimeVideoFilterProvider?) {
+        ChimeVideoFilterHolder.activeProvider = provider
+        withService { it.setBackgroundFilter(provider) }
     }
 
     /** Routes call audio to the selected [ChimeAudioDevice]. */

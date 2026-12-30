@@ -18,6 +18,7 @@ import com.amazonaws.services.chime.sdk.meetings.audiovideo.contentshare.Content
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.contentshare.ContentShareSource
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.contentshare.ContentShareStatus
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.LocalVideoConfiguration
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoSource
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoTileObserver
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoTileState
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.DefaultCameraCaptureSource
@@ -59,6 +60,8 @@ import com.chimekit.model.ChimeParticipant
 import com.chimekit.model.ChimeTranscriptResult
 import com.chimekit.model.ChimeVideoTile
 import com.chimekit.state.ChimeCallStateReducer
+import com.chimekit.video.ChimeVideoFilterHolder
+import com.chimekit.video.ChimeVideoFilterProvider
 import com.chimekit.view.ChimeVideoView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -105,6 +108,7 @@ internal class ChimeCallEngine(
     private var config: ChimeCallConfig = ChimeCallConfig()
     private var localAttendeeId: String? = null
     private var localVideoTileId: Int? = null
+    private var attachedFilterProvider: ChimeVideoFilterProvider? = null
     private val subscribedDataTopics = mutableSetOf<String>()
 
     private val dataMessageObserver = object : DataMessageObserver {
@@ -551,12 +555,69 @@ internal class ChimeCallEngine(
                 analytics
             ).also { cameraCaptureSource = it }
             captureSource.start()
-            facade.startLocalVideo(captureSource)
+            val processedSource = attachActiveFilter(captureSource)
+            facade.startLocalVideo(processedSource ?: captureSource)
         } else {
             facade.stopLocalVideo()
+            detachActiveFilter()
             cameraCaptureSource?.stop()
         }
         ChimeCallStateHolder.updateState { it.copy(isCameraEnabled = enabled) }
+    }
+
+    fun setBackgroundFilter(provider: ChimeVideoFilterProvider?) {
+        val facade = audioVideo ?: return
+        val captureSource = cameraCaptureSource
+        if (!ChimeCallStateHolder.state.value.isCameraEnabled || captureSource == null) {
+            // Filter will be attached automatically the next time camera starts.
+            return
+        }
+        if (attachedFilterProvider === provider) return
+        facade.stopLocalVideo()
+        detachActiveFilter()
+        val nextSource = if (provider != null) {
+            attachProvider(provider, captureSource)
+        } else {
+            null
+        }
+        facade.startLocalVideo(nextSource ?: captureSource)
+    }
+
+    private fun attachActiveFilter(captureSource: DefaultCameraCaptureSource): VideoSource? {
+        val provider = ChimeVideoFilterHolder.activeProvider ?: return null
+        detachActiveFilter()
+        return attachProvider(provider, captureSource)
+    }
+
+    private fun attachProvider(
+        provider: ChimeVideoFilterProvider,
+        captureSource: DefaultCameraCaptureSource
+    ): VideoSource? {
+        return runCatching {
+            val processed = provider.attach(captureSource) as? VideoSource
+            if (processed != null) {
+                attachedFilterProvider = provider
+            }
+            processed
+        }.onFailure { throwable ->
+            runCatching { provider.detach(captureSource) }
+            ChimeCallStateHolder.emitEvent(
+                ChimeCallEvent.Error(
+                    ChimeCallError(
+                        code = ChimeCallErrorCode.CAMERA_ERROR,
+                        message = "Failed to apply background filter '${provider.filterName}'.",
+                        cause = throwable
+                    )
+                )
+            )
+        }.getOrNull()
+    }
+
+    private fun detachActiveFilter() {
+        val attached = attachedFilterProvider ?: return
+        attachedFilterProvider = null
+        val captureSource = cameraCaptureSource ?: return
+        runCatching { attached.detach(captureSource) }
     }
 
     fun switchCamera() {
@@ -685,6 +746,7 @@ internal class ChimeCallEngine(
         com.chimekit.service.ChimeScreenShareService.stop(appContext)
 
         runCatching { facade?.stopLocalVideo() }
+        detachActiveFilter()
         runCatching { cameraCaptureSource?.stop() }
         cameraCaptureSource = null
 
