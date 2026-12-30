@@ -23,7 +23,6 @@ import com.chimekit.model.ChimeMeetingCredentials
 import com.chimekit.model.ChimeTranscriptEvent
 import com.chimekit.permission.ChimePermissionHelper
 import com.chimekit.service.ChimeCallService
-import com.chimekit.service.ChimeScreenShareService
 import com.chimekit.view.ChimeVideoView
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -235,13 +234,11 @@ class ChimeCallClient private constructor(context: Context) {
         maxBitRateKbps: Int = 1500
     ) {
         if (!isCallActive) return
-        ChimeScreenShareService.start(appContext)
         withService { it.startScreenShare(permissionResultCode, permissionResultData, maxBitRateKbps) }
     }
 
     /** Stops active screen sharing and releases the `mediaProjection` foreground service. */
     fun stopScreenShare() {
-        ChimeScreenShareService.stop(appContext)
         withService { it.stopScreenShare() }
     }
 

@@ -16,10 +16,19 @@ import com.chimekit.internal.ChimeCallEngine
 import com.chimekit.internal.ChimeCallStateHolder
 import com.chimekit.model.ChimeAudioDevice
 import com.chimekit.model.ChimeCallConfig
+import com.chimekit.model.ChimeCallError
+import com.chimekit.model.ChimeCallErrorCode
+import com.chimekit.model.ChimeCallEvent
 import com.chimekit.model.ChimeCallPhase
 import com.chimekit.model.ChimeEndReason
 import com.chimekit.model.ChimeMeetingCredentials
 import com.chimekit.view.ChimeVideoView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Foreground [Service] that owns the live Amazon Chime call session so calls continue
@@ -40,7 +49,9 @@ class ChimeCallService : Service() {
     }
 
     private val binder = LocalBinder()
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var engine: ChimeCallEngine? = null
+    private var screenShareStartJob: Job? = null
     private var activeConfig: ChimeCallConfig = ChimeCallConfig()
     private var isForegroundStarted = false
 
@@ -82,6 +93,10 @@ class ChimeCallService : Service() {
                 endCall(ChimeEndReason.LOCAL_HANGUP)
             }
 
+            ACTION_STOP_SCREEN_SHARE -> {
+                stopScreenShare()
+            }
+
             else -> {
                 if (engine == null) {
                     stopSelf()
@@ -92,8 +107,11 @@ class ChimeCallService : Service() {
     }
 
     override fun onDestroy() {
+        screenShareStartJob?.cancel()
+        screenShareStartJob = null
         engine?.stop(ChimeEndReason.LOCAL_HANGUP)
         engine = null
+        serviceScope.cancel()
         stopForegroundSafely()
         super.onDestroy()
     }
@@ -152,16 +170,42 @@ class ChimeCallService : Service() {
         permissionResultData: Intent,
         maxBitRateKbps: Int
     ) {
-        engine?.startScreenShare(permissionResultCode, permissionResultData, maxBitRateKbps)
+        val currentEngine = engine ?: return
+        screenShareStartJob?.cancel()
+        ChimeScreenShareService.start(applicationContext, activeConfig.contentIntent)
+        screenShareStartJob = serviceScope.launch {
+            val ready = ChimeScreenShareService.awaitForeground()
+            if (!ready) {
+                ChimeScreenShareService.stop(applicationContext)
+                ChimeCallStateHolder.emitEvent(
+                    ChimeCallEvent.Error(
+                        ChimeCallError(
+                            code = ChimeCallErrorCode.CAMERA_ERROR,
+                            message = "Screen share foreground service did not start in time."
+                        )
+                    )
+                )
+                return@launch
+            }
+            if (engine === currentEngine) {
+                currentEngine.startScreenShare(permissionResultCode, permissionResultData, maxBitRateKbps)
+            }
+        }
     }
 
     internal fun stopScreenShare() {
+        screenShareStartJob?.cancel()
+        screenShareStartJob = null
         engine?.stopScreenShare()
+        ChimeScreenShareService.stop(applicationContext)
     }
 
     internal fun endCall(reason: ChimeEndReason = ChimeEndReason.LOCAL_HANGUP) {
+        screenShareStartJob?.cancel()
+        screenShareStartJob = null
         engine?.stop(reason)
         engine = null
+        ChimeScreenShareService.stop(applicationContext)
         stopForegroundSafely()
         stopSelf()
     }
@@ -238,6 +282,7 @@ class ChimeCallService : Service() {
         const val ACTION_START_CALL = "com.chimekit.action.START_CALL"
         const val ACTION_TOGGLE_MUTE = "com.chimekit.action.TOGGLE_MUTE"
         const val ACTION_TOGGLE_CAMERA = "com.chimekit.action.TOGGLE_CAMERA"
+        const val ACTION_STOP_SCREEN_SHARE = "com.chimekit.action.STOP_SCREEN_SHARE"
         const val ACTION_END_CALL = "com.chimekit.action.END_CALL"
 
         const val EXTRA_CREDENTIALS = "com.chimekit.extra.CREDENTIALS"
