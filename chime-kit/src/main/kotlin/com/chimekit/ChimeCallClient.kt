@@ -28,8 +28,12 @@ import com.chimekit.model.ChimeTranscriptEvent
 import com.chimekit.permission.ChimePermissionHelper
 import com.chimekit.service.ChimeCallService
 import com.chimekit.view.ChimeVideoView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 
 /**
@@ -55,6 +59,7 @@ import java.lang.ref.WeakReference
 class ChimeCallClient private constructor(context: Context) {
 
     private val appContext = context.applicationContext
+    private val clientScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val listenerBridge = ChimeCallListenerBridge(
         stateFlow = ChimeCallStateHolder.state,
         eventFlow = ChimeCallStateHolder.events
@@ -63,6 +68,17 @@ class ChimeCallClient private constructor(context: Context) {
     private var serviceRef: WeakReference<ChimeCallService>? = null
     private var isBound = false
     private val pendingActions = PendingServiceActionQueue<(ChimeCallService) -> Unit>()
+
+    init {
+        clientScope.launch {
+            ChimeCallStateHolder.events.collect { event ->
+                if (event is ChimeCallEvent.CallEnded) {
+                    pendingActions.clear()
+                    unbindServiceIfNeeded()
+                }
+            }
+        }
+    }
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -75,6 +91,9 @@ class ChimeCallClient private constructor(context: Context) {
         override fun onServiceDisconnected(name: ComponentName?) {
             serviceRef = null
             isBound = false
+            if (!isCallActive) {
+                pendingActions.clear()
+            }
         }
     }
 

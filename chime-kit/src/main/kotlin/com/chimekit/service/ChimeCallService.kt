@@ -107,7 +107,13 @@ class ChimeCallService : Service() {
         return START_NOT_STICKY
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        ChimeScreenShareService.onStopRequested = { stopScreenShare() }
+    }
+
     override fun onDestroy() {
+        ChimeScreenShareService.onStopRequested = null
         screenShareStartJob?.cancel()
         screenShareStartJob = null
         engine?.stop(ChimeEndReason.LOCAL_HANGUP)
@@ -140,8 +146,21 @@ class ChimeCallService : Service() {
         if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
             (activeForegroundTypes and ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA) == 0
         ) {
-            activeConfig = activeConfig.copy(enableVideo = true)
-            runCatching { promoteToForeground(activeConfig) }
+            val upgradedConfig = activeConfig.copy(enableVideo = true)
+            val promoted = runCatching { promoteToForeground(upgradedConfig) }
+            if (promoted.isFailure) {
+                ChimeCallStateHolder.emitEvent(
+                    ChimeCallEvent.Error(
+                        ChimeCallError(
+                            code = ChimeCallErrorCode.CAMERA_ERROR,
+                            message = "Unable to enable camera while app is not in foreground.",
+                            cause = promoted.exceptionOrNull()
+                        )
+                    )
+                )
+                return
+            }
+            activeConfig = upgradedConfig
         }
         engine?.setCameraEnabled(enabled)
     }
@@ -232,6 +251,10 @@ class ChimeCallService : Service() {
     }
 
     private fun startCallInternal(credentials: ChimeMeetingCredentials, config: ChimeCallConfig) {
+        screenShareStartJob?.cancel()
+        screenShareStartJob = null
+        ChimeScreenShareService.stop(applicationContext)
+
         activeConfig = config
         promoteToForeground(config)
 

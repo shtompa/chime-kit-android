@@ -354,13 +354,15 @@ internal class ChimeCallEngine(
         }
 
         override fun onVideoTileSizeChanged(tileState: VideoTileState) {
-            val existing = ChimeCallStateHolder.state.value.videoTiles
-                .firstOrNull { it.tileId == tileState.tileId } ?: return
-            val updated = existing.copy(
-                width = tileState.videoStreamContentWidth,
-                height = tileState.videoStreamContentHeight
-            )
-            ChimeCallStateHolder.updateState { ChimeCallStateReducer.upsertVideoTile(it, updated) }
+            ChimeCallStateHolder.updateState { state ->
+                val existing = state.videoTiles.firstOrNull { it.tileId == tileState.tileId }
+                    ?: return@updateState state
+                val updated = existing.copy(
+                    width = tileState.videoStreamContentWidth,
+                    height = tileState.videoStreamContentHeight
+                )
+                ChimeCallStateReducer.upsertVideoTile(state, updated)
+            }
         }
     }
 
@@ -842,7 +844,10 @@ internal class ChimeCallEngine(
             if (hostLogger != null) {
                 hostLogger.log(level, tag, msg)
             } else {
-                fallback.setLogLevel(mapToSdkLevel(min))
+                val targetLevel = mapToSdkLevel(min)
+                if (fallback.getLogLevel() != targetLevel) {
+                    fallback.setLogLevel(targetLevel)
+                }
                 fallbackCall()
             }
         }

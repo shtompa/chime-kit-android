@@ -58,12 +58,17 @@ class ChimeScreenShareService : Service() {
 
             ACTION_STOP -> {
                 // Ask ChimeCallService to stop content share so engine state stays in sync.
-                runCatching {
-                    startService(
-                        Intent(this, ChimeCallService::class.java).apply {
-                            action = ChimeCallService.ACTION_STOP_SCREEN_SHARE
-                        }
-                    )
+                val callback = onStopRequested
+                if (callback != null) {
+                    callback()
+                } else {
+                    runCatching {
+                        startService(
+                            Intent(this, ChimeCallService::class.java).apply {
+                                action = ChimeCallService.ACTION_STOP_SCREEN_SHARE
+                            }
+                        )
+                    }
                 }
                 stopForegroundSafely()
                 stopSelf()
@@ -92,6 +97,9 @@ class ChimeScreenShareService : Service() {
 
         private val _isForegroundActive = MutableStateFlow(false)
         val isForegroundActive: StateFlow<Boolean> = _isForegroundActive.asStateFlow()
+
+        @Volatile
+        internal var onStopRequested: (() -> Unit)? = null
 
         suspend fun awaitForeground(timeoutMs: Long = 3_000L): Boolean {
             return awaitFlag(isForegroundActive, timeoutMs)
