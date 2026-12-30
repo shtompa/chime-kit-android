@@ -35,7 +35,7 @@ import kotlinx.coroutines.launch
  * Foreground [Service] that owns the live Amazon Chime call session so calls continue
  * reliably when the app is backgrounded, rotated, or the screen is locked.
  *
- * Key Android 12–15 guarantees:
+ * Key Android 12–16 guarantees:
  * - Uses `START_NOT_STICKY` so Android never restarts a dead call with a null intent.
  * - Dynamically computes `ServiceInfo.FOREGROUND_SERVICE_TYPE_*` flags on API 34+ based on
  *   actually granted runtime permissions (`microphone`, `camera` when permitted, and optional

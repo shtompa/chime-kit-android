@@ -20,7 +20,7 @@ chime-kit-android/
 | `:chime-kit` | `com.github.shtompa.chime-kit-android:core:v1.2.2` | `ChimeCallClient` facade, `ChimeCallService` foreground service, `ChimeScreenShareService`, `ChimeCallEngine`, `ChimePermissionHelper`, `AudioDeviceController`, `ProximityController`, `NetworkMonitor`, `ChimeVideoView`, data messages, screen share, live captions, call metrics, `StateFlow`/`SharedFlow` + `ChimeCallListener`. |
 | `:chime-kit-ui` | `com.github.shtompa.chime-kit-android:ui:v1.2.2` | Optional `ChimeCallActivity`, `ChimeCallFragment`, `AudioDeviceBottomSheet`, `VideoTileAdapter` (`DiffUtil`), and `AudioDeviceAdapter` (`DiffUtil`). |
 | `:chime-kit-screenshare` | `com.github.shtompa.chime-kit-android:screenshare:v1.2.2` | Optional manifest-only module that merges `FOREGROUND_SERVICE_MEDIA_PROJECTION` and registers `ChimeScreenShareService`. |
-| `:chime-kit-ml` | `com.github.shtompa.chime-kit-android:ml:v1.2.2` | Optional `ChimeBackgroundFilter` and `ChimeBackgroundFilterController` wrapping Amazon Chime ML `0.3.3` background blur & replacement. |
+| `:chime-kit-ml` | `com.github.shtompa.chime-kit-android:ml:v1.2.2` | Optional `ChimeBackgroundFilters` factory, `ChimeBackgroundFilter`, and `ChimeBackgroundFilterController` wrapping Amazon Chime ML `0.3.3` background blur & replacement. |
 | `:sample` | — | Reference app demonstrating both `ChimeCallActivity.launch(...)` and custom UI integration via `ChimeCallListener`. |
 
 ### Key Requirements
@@ -69,7 +69,7 @@ ChimeCallActivity.launch(
 
 #### 1. Request Permissions (Built-In)
 
-`ChimePermissionHelper` handles API 24–35 permission rules cleanly:
+`ChimePermissionHelper` handles API 24–36 permission rules cleanly:
 - **Required:** `RECORD_AUDIO`, plus `CAMERA` when `includeVideo = true`.
 - **Recommended (graceful degradation):** `BLUETOOTH_CONNECT` (API 31+) and `POST_NOTIFICATIONS` (API 33+). Calls still connect if these are denied (`ChimePermissionResult.GrantedWithDegraded`).
 - **Auto-merged manifest permissions:** `INTERNET`, `ACCESS_NETWORK_STATE`, `MODIFY_AUDIO_SETTINGS`, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, and `FOREGROUND_SERVICE_CAMERA` are declared in [`chime-kit/src/main/AndroidManifest.xml`](chime-kit/src/main/AndroidManifest.xml). (`FOREGROUND_SERVICE_PHONE_CALL` is opt-in—declare it and add `phoneCall` to `foregroundServiceType` in your app manifest only if you enable `usePhoneCallForegroundType = true` with a Telecom `ConnectionService`.)
@@ -262,7 +262,7 @@ dependencies {
 
 ### APK Size Optimization
 
-For audio-only or minimal apps that do not need TFLite background filters or video codecs, exclude the transitive ML module or swap the media artifact:
+`:chime-kit` does not depend on `amazon-chime-sdk-machine-learning`. Omit `:chime-kit-ml` if you do not need background blur or replacement. If another dependency pulls it in transitively, exclude it explicitly:
 
 ```kotlin
 implementation("com.github.shtompa.chime-kit-android:core:v1.2.2") {
@@ -272,7 +272,20 @@ implementation("com.github.shtompa.chime-kit-android:core:v1.2.2") {
 
 ### ProGuard / R8
 
-No manual rules needed—[`chime-kit/consumer-rules.pro`](chime-kit/consumer-rules.pro) is merged automatically into consuming apps when `isMinifyEnabled = true`.
+No manual rules needed—[`chime-kit/consumer-rules.pro`](chime-kit/consumer-rules.pro) (and [`chime-kit-ml/consumer-rules.pro`](chime-kit-ml/consumer-rules.pro) when using `:chime-kit-ml`) are merged automatically when `isMinifyEnabled = true`.
+
+---
+
+## Logging & Diagnostics
+
+Configure optional log forwarding and verbosity (default `ChimeLogLevel.WARN`) before or during a call:
+
+```kotlin
+client.setLogger(
+    logger = { level, tag, message -> Log.d("App/$tag", "[$level] $message") },
+    minLevel = ChimeLogLevel.INFO
+)
+```
 
 ---
 
@@ -281,8 +294,8 @@ No manual rules needed—[`chime-kit/consumer-rules.pro`](chime-kit/consumer-rul
 Requires **JDK 17**, **Gradle `8.11.1`**, and **Android SDK API 36** (verified via `.github/workflows/android-ci.yml`; tagged releases attach AARs via `.github/workflows/release.yml`).
 
 ```bash
-gradle :chime-kit:testDebugUnitTest :chime-kit-ml:testDebugUnitTest
+gradle :chime-kit:testDebugUnitTest :chime-kit-ui:testDebugUnitTest :chime-kit-ml:testDebugUnitTest
 gradle :chime-kit:assembleRelease :chime-kit-ui:assembleRelease :chime-kit-screenshare:assembleRelease :chime-kit-ml:assembleRelease :sample:assembleDebug
 ```
 
-> **Note:** Unit test suites exist for state reduction/sorting, API 24–35 permission evaluation, idempotent proximity sensor cleanup, and Flow-to-listener bridging. Run the Gradle commands above in Android Studio or CI with JDK 17 and Android SDK 35 to compile and verify the AARs and test results (the authoring machine did not have a JDK or Android SDK installed).
+> **Note:** Unit test suites cover state reduction/sorting, API 24–36 permission evaluation, proximity sensor cleanup, Flow-to-listener bridging (with error isolation), pending service command queueing, pre-flight credential validation, session status mapping, screen-share foreground gating, audio focus/mode restoration, network drop debouncing, call duration formatting, and ML background filter metadata. Run the commands above with JDK 17 and Android SDK 36 (or rely on GitHub Actions CI).
