@@ -13,9 +13,21 @@ import com.chimekit.ui.databinding.ItemChimeAudioDeviceBinding
  * `DiffUtil`-backed adapter for displaying selectable audio output devices.
  */
 internal class AudioDeviceAdapter(
-    private val selectedId: String?,
+    initialSelectedId: String? = null,
     private val onSelected: (ChimeAudioDevice) -> Unit
 ) : ListAdapter<ChimeAudioDevice, AudioDeviceAdapter.DeviceViewHolder>(DiffCallback) {
+
+    private var selectedId: String? = initialSelectedId
+
+    fun updateSelectedId(newId: String?) {
+        val oldId = selectedId
+        if (oldId == newId) return
+        selectedId = newId
+        val oldIndex = currentList.indexOfFirst { it.id == oldId }
+        val newIndex = currentList.indexOfFirst { it.id == newId }
+        if (oldIndex >= 0) notifyItemChanged(oldIndex)
+        if (newIndex >= 0) notifyItemChanged(newIndex)
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): DeviceViewHolder {
         val binding = ItemChimeAudioDeviceBinding.inflate(

@@ -44,6 +44,8 @@ dependencies {
     implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.constraintlayout)
     implementation(libs.material)
+
+    testImplementation(libs.junit)
 }
 
 publishing {

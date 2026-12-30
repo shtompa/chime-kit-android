@@ -1,11 +1,20 @@
 package com.chimekit.ui
 
+import android.app.Activity
 import android.app.PendingIntent
+import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.IntentCompat
@@ -42,6 +51,10 @@ class ChimeCallActivity : AppCompatActivity() {
     private var permissionLauncher: ChimePermissionLauncher? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
         super.onCreate(savedInstanceState)
         binding = ActivityChimeCallBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -69,6 +82,11 @@ class ChimeCallActivity : AppCompatActivity() {
             }
         })
 
+        supportFragmentManager.setFragmentResultListener(
+            ChimeCallFragment.REQUEST_KEY_CALL_ENDED,
+            this
+        ) { _, _ -> finish() }
+
         if (savedInstanceState == null) {
             supportFragmentManager.beginTransaction()
                 .replace(R.id.chimeCallContainer, ChimeCallFragment())
@@ -83,6 +101,32 @@ class ChimeCallActivity : AppCompatActivity() {
         if (!client.isCallActive && savedInstanceState == null) {
             ensurePermissionsAndStart()
         }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (!client.isCallActive) return
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+
+        val state = client.callState.value
+        val hasVideo = config.enableVideo || state.isCameraEnabled || state.videoTiles.any { !it.isLocal }
+        if (!hasVideo) return
+
+        val params = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(9, 16))
+            .build()
+        runCatching { enterPictureInPictureMode(params) }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        val fragment = supportFragmentManager.findFragmentById(R.id.chimeCallContainer)
+            as? ChimeCallFragment
+        fragment?.setCompactMode(isInPictureInPictureMode)
     }
 
     private fun ensurePermissionsAndStart() {
@@ -164,6 +208,9 @@ class ChimeCallActivity : AppCompatActivity() {
             val intent = Intent(context, ChimeCallActivity::class.java).apply {
                 putExtra(EXTRA_CREDENTIALS, credentials)
                 putExtra(EXTRA_CONFIG, config)
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
             }
             context.startActivity(intent)
         }
